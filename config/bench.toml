@@ -1,0 +1,91 @@
+# TEST ONLY: dry_run must stay true. trial_mode is disabled solely to count
+# would-revert decisions in a shadow run; do not use this file for deployment.
+# zhwiki-vandal-bot configuration (shadow mode by default).
+# Secrets are read from environment variables, never from this file.
+
+[wiki]
+api_url = "https://zh.wikipedia.org/w/api.php"
+user_agent = "BSROrMaybeBot/0.1 (https://zh.wikipedia.org/wiki/User:BSROrMaybeBot; contact: https://zh.wikipedia.org/wiki/User_talk:BSROrMaybeBot) python-requests"
+maxlag = 5
+timeout = 30.0
+min_interval = 0.6
+retries = 4
+
+[auth]
+mode = "none"                 # none | oauth2 | botpassword
+username_env = "ZWVB_BOT_USER"
+password_env = "ZWVB_BOT_PASS"
+token_env = "ZWVB_OAUTH_TOKEN"
+
+[model]
+kind = "dan"                 # dan | gbdt
+path = "artifacts/model.npz"
+vocab_path = "artifacts/vocab.json"
+meta_path = "artifacts/feature_meta.json"
+thresholds_path = "artifacts/thresholds.json"
+gbdt_dir = "artifacts_gbdt"  # used when kind = "gbdt"
+transformer_dir = "artifacts_transformer"  # used when kind = "transformer"
+
+[policy]
+revert_method = "undo"  # rollback | undo
+rollback_allow_multi = false
+enabled = true
+dry_run = true                # keep true until a supervised trial is approved
+trial_mode = false             # TEST ONLY: count would-revert decisions
+namespaces = [0]
+
+review_threshold = 0.50
+target_precision = 0.99
+min_recall = 0.10
+allow_unready_model = false
+
+min_edit_bytes = 3
+max_edit_bytes = 50000
+max_reverts_per_minute = 4
+max_reverts_per_hour = 40
+max_reverts_per_day = 200
+per_user_cooldown_seconds = 900
+per_page_cooldown_seconds = 900
+max_consecutive_errors = 3
+
+warn = false
+warn_mode = "none"            # none | plain | template
+warn_template = "{{subst:uw-vandalism1|%s}}"
+warn_cooldown_seconds = 86400
+
+report_page = ""
+sus_page = "User:BSROrMaybeBot/sus"
+sus_page_enabled = false
+sus_page_min_interval = 5.0
+webhook_url = ""
+
+whitelist_pages = [
+  "Wikipedia:首页", "Wikipedia:首頁", "Main Page",
+  "Wikipedia:*", "Template:*", "Module:*", "MediaWiki:*",
+  "User:*", "User talk:*", "File:*", "Category:*", "Help:*", "Portal:*",
+]
+whitelist_users = [
+  "Jimmy-bot", "Jimmy-abot", "MediaWiki message delivery", "BSROrMaybeBot",
+]
+trusted_groups = ["bot", "autoconfirmed", "extendedconfirmed", "autoreviewer", "patroller", "rollbacker", "sysop"]  # never revert these groups
+canary_pages = ["Wikipedia:沙盒", "Wikipedia:沙盒/測試", "Wikipedia:沙盒/测试"]
+canary_users = []
+
+ignore_tags = ["mw-undo", "mw-rollback", "mw-manual-revert", "mw-reverted"]
+revert_comment_regex = "(?i)(回退|撤銷|撤销|还原|還原|rv\\b|revert|rollback|undid|undo)"
+lta_score_margin = 0.02
+
+[cascade]
+enabled = true
+skip_format = true
+skip_redirect = true
+
+[lta]
+enabled = true
+rules_path = "config/lta_rules.toml"
+
+[report]
+dir = "reports"
+audit_jsonl = "reports/bench_audit.jsonl"
+db_path = "data/bench_state.sqlite3"
+dashboard_md = "reports/bench_dashboard.md"

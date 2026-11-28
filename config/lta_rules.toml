@@ -1,0 +1,84 @@
+# Curated review-priority rules derived from [[WP:LTA]] and [[WP:持续出没的破坏者]].
+#
+# IMPORTANT: a match is NEVER sufficient to revert.  It only adds a reason and
+# a small score margin requirement.  Names and summaries are trivially copied;
+# a false positive against a new editor is worse than a delayed true positive.
+#
+# Keep regexes narrow.  Prefer exact-ish account names over topic words.
+
+[[rule]]
+id = "spambot"
+description = "SpamBot-style advertisement/spam link insertion"
+weight = 0.60
+username_regex = "(?i)(spambot|spam[-_]?bot)"
+summary_regex = "(?i)(spam|广告|廣告|推广|推廣|促销|促銷|加微信|代购|代購)"
+
+[[rule]]
+id = "kage"
+description = "LTA:KAGE / 影武者 — harassment and traditional/simplified script warring"
+weight = 0.80
+username_regex = "(?i)(影武者|kage|nipponese)"
+summary_regex = "(?i)(支那|簡體|简体|繁簡|繁简)"
+
+[[rule]]
+id = "copyangry"
+description = "LTA:C7 — mass replacement of Taiwan-related wording"
+weight = 0.50
+username_regex = "(?i)(copyangry)"
+summary_regex = "(?i)(中華民國|中华民国|台灣國|台湾国)"
+
+[[rule]]
+id = "frog"
+description = "LTA:FROG — content removal and citation-template abuse"
+weight = 0.45
+username_regex = "(?i)(离心力青蛙|離心力青蛙|frog)"
+
+[[rule]]
+id = "lc99"
+description = "LTA:LC99 — Malaysia politics POV and retaliatory reverts"
+weight = 0.45
+username_regex = "(?i)(leonchow)"
+
+[[rule]]
+id = "siu-mai"
+description = "LTA:SM — selective deletion, hoaxes, personal attacks"
+weight = 0.50
+username_regex = "(?i)(siumai|siu[-_]?mai)"
+
+[[rule]]
+id = "xtx"
+description = "LTA:XTX / 夏土賢 — obscenity, harassment, fabricated personas"
+weight = 0.65
+username_regex = "(?i)(夏土賢|夏土贤|xtx)"
+
+[[rule]]
+id = "qqqyyy"
+description = "LTA:QY — fabricated religion/history content"
+weight = 0.50
+username_regex = "(?i)(qqqyyy)"
+
+[[rule]]
+id = "redlink"
+description = "LTA:一刀切 — mass red-link/maintenance-template removal"
+weight = 0.40
+summary_regex = "(?i)(紅鏈|红链|一刀切|移除.*(維護|维护|紅鏈|红链))"
+
+[[rule]]
+id = "mtr"
+description = "LTA:MTR / SZMC — Hong Kong/Shenzhen metro disruption"
+weight = 0.35
+title_regex = "(港鐵|港铁|深圳地鐵|深圳地铁|MTR)"
+summary_regex = "(?i)(破壞|破坏|惡搞|恶搞|原創研究|原创研究)"
+
+[[rule]]
+id = "taiwan-drama"
+description = "LTA:小昌 — fabricated TV programme articles"
+weight = 0.40
+title_regex = "(電視劇|电视剧|綜藝|综艺|節目|节目)"
+summary_regex = "(?i)(虛構|虚构|造假|假節目|假节目)"
+
+[[rule]]
+id = "zhemao"
+description = "LTA:折毛 — fabricated history/religion content"
+weight = 0.90
+username_regex = "(?i)(折毛|zhemao)"

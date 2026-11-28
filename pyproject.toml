@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "zhwiki-vandal-bot"
+version = "0.1.0"
+description = "A CPU-friendly neural anti-vandalism worker for Chinese Wikipedia"
+readme = "README.md"
+requires-python = ">=3.11"
+license = {text = "MIT"}
+dependencies = [
+  "numpy>=2.0",
+  "requests>=2.31",
+]
+
+[project.optional-dependencies]
+dev = []
+
+[project.scripts]
+zhwiki-vandal-bot = "vandalbot.daemon:main"
+
+[tool.setuptools]
+packages = ["vandalbot"]

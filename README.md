@@ -1,0 +1,238 @@
+# zhwiki-vandal-bot
+
+用神經網路協助中文維基百科反破壞的**可訓練、可審計、預設唯讀**的機器人框架。
+
+> **先講清楚：這個專案預設不會改維基百科。**
+> 中文維基百科的〈[機械人方針](https://zh.wikipedia.org/wiki/Wikipedia:%E6%A9%9F%E6%A2%B0%E4%BA%BA%E6%96%B9%E9%87%9D)〉明文規定：「機械人未經許可，嚴禁操作」「運行全自動機器人前必須[提出申請](https://zh.wikipedia.org/wiki/Wikipedia:%E6%9C%BA%E5%99%A8%E4%BA%BA/%E7%94%B3%E8%AF%B7)」。
+> 本專案把「全自動」做成一個**受多層閘門控制的執行模式**，而不是繞過社群審批的捷徑。預設 `dry_run = true`，只評分、只記錄、不回退。
+
+## 這是什麼
+
+一個以最近更改（RecentChanges）為輸入的破壞編輯評分器與處置流程：
+
+```
+zh.wikipedia API
+      │  recentchanges（唯讀）
+      ▼
+  候選過濾 ──► 批次抓取修訂內容 ──► 字元級 diff
+      │                                   │
+      │                                   ▼
+      │                     特徵：新增/刪除文字、編輯摘要、
+      │                     頁面標題、匿名/臨時帳號、規則訊號
+      │                                   │
+      │                                   ▼
+      │                     DAN 神經網路（NumPy，CPU 可跑）
+      │                                   │
+      │                         Platt 機率校準
+      │                                   │
+      ▼                                   ▼
+  LTA 觀察名單 ───────────────► 安全閘門（safeguards）
+                                          │
+                    ┌─────────────────────┼─────────────────────┐
+                    ▼                     ▼                     ▼
+                 skip/review           dry-run              回退 + 警告
+                    │                     │                     │
+                    └────────────► SQLite / audit.jsonl / dashboard.md
+```
+
+- **模型**：三路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題）＋ 數值特徵 → 兩層 ReLU → sigmoid。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。
+- **標籤**：[[WP:VIP]] 存檔中「已封禁/已鎖定」且附 diff 的提報（高精度、量少）＋ 帶 `mw-reverted` 標籤的編輯（量大、較吵）。負樣本為存活至少 3 天的隨機主命名空間編輯。
+- **回退方式**：預設 `revert_method = "undo"`（`action=edit` + `baserevid`，需要 `edit` 權限）；若之後取得 `rollback` 權限，可切回 `"rollback"`。
+- **LTA**：從〈[持續出沒的破壞者](https://zh.wikipedia.org/wiki/Wikipedia:%E6%8C%81%E7%BB%AD%E5%87%BA%E6%B2%A1%E7%9A%84%E7%A0%B4%E5%9D%8F%E8%80%85)〉整理出**窄範圍**的觀察規則；命中只提高人工複核優先級，**不單獨構成回退理由**。
+- **安全**：`{{bots}}`/`{{nobots}}`、白名單、**`extendedconfirmed` 與 `bot` 群組永不回退**、速率限制、同一用戶/頁面冷卻、修訂衝突檢查、頁面保護檢查、連續錯誤自動暫停、`STOP` 檔案、trial/canary 模式、威脅內容只告警不回退。
+
+## 快速開始
+
+需求：Python 3.11+、`numpy`、`requests`。不需要 GPU。
+
+```bash
+cd zhwiki-vandal-bot
+python3 -m venv .venv && . .venv/bin/activate
+pip install -r requirements.txt
+
+# 1. 單元測試（含數值梯度檢查）
+make test
+
+# 2. 收集 VIP 存檔（唯讀）
+make vip
+
+# 3. 建立資料集（唯讀；預設 35 天、1800 正 + 2500 負（另加 VIP 正樣本））
+make dataset
+
+# 4. 訓練 + 時間切分評估，產出 artifacts/
+make train
+
+# 5. 檢查模型/設定（GBDT 需要 scikit-learn）
+make check
+
+# 6. 對最近 15 分鐘的最近更改做一次 shadow 評分
+make once
+
+# 7. 單筆除錯：看模型對某個 diff 的評分與安全理由
+python -m tools.score_diff --revid 95582737
+
+# 8. 快速人工標註（本機網頁 UI）
+python -m tools.annotate --data data/annotation_queue.jsonl --port 8765
+# 打開 http://127.0.0.1:8765/
+```
+
+`make once` 會讀取真實最近更改、抓取修訂、評分、把「本來會回退」的編輯寫入 `reports/audit.jsonl` 與 `reports/review_queue.jsonl`，但**不會寫入維基百科**。
+
+## Cascade（預設開啟）
+
+模型前先跑便宜規則：trusted groups、redirect、繁簡轉換、空白/標點/模板格式變更。
+只訓練 35 天窗口的 DAN，不把多年歷史的 `mw-reverted` 全部塞進訓練。
+
+- [Cascade 設計](docs/CASCADE.md)
+- 設定：`[cascade] enabled/skip_format/skip_redirect`
+
+## Transformer（實驗中，暫不部署）
+
+已加入 `config/transformer.toml`、`vandalbot/transformer.py`、`tools/train_transformer.py`。
+
+- 1 epoch `hfl/chinese-roberta-wwm-ext`：test AP **0.612**、`ready=false`
+- 需要 GPU 與 3–5 epochs；目前沒有超過 DAN
+- 預設仍是 `kind="dan"`，不要拿 Transformer 自動回退
+- 詳細：[docs/TRANSFORMER.md](docs/TRANSFORMER.md)
+
+## GBDT（章節＋元數據）— 實驗中，暫不部署
+
+GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更＋元數據，但實測發現**時間特徵洩漏**：樹的根節點大量使用 `hour_cos`，導致不同時段的 live 編輯全部得到 0.993–0.995。移除時間特徵後，test AP 掉到 0.776、precision 不足，`ready=false`。
+
+- 預設已切回 `kind="dan"`（安全基線）
+- GBDT 只保留作研究，不要拿去自動回退
+- 詳細除錯：[docs/GBDT.md](docs/GBDT.md)
+
+## 目前模型表現
+
+> 下列數字由 `make train` 產生，測試集是**時間上更晚**的編輯，並非隨機切分。實際數字請以你重新訓練後的 `artifacts/metrics.json` 為準。
+
+<!-- METRICS:BEGIN -->
+本次在本機以 4,890 筆 diff 訓練（2,400 正、2,490 負；其中 656 筆 VIP、1,744 筆 `mw-reverted`），時間切分為 train 3,091 / val 545 / test 1,125。測試集完全在 cutoff 之後。
+
+| 指標 | 數值 |
+|---|---|
+| test AP | **0.9427** |
+| test ROC-AUC | **0.9503** |
+| precision @ auto（0.8897） | **1.0000** |
+| recall @ auto | **0.6482** |
+| FPR @ auto | **0.0000** |
+| test ECE | 0.0516 |
+| VIP holdout（129 正 + 710 負）precision | **1.0000** |
+| VIP holdout recall | **0.6667** |
+
+> 這些是離線 holdout 數字，不等於上線 precision。換 random seed 後，test precision 會掉到 0.987–0.993、VIP holdout 掉到 0.965–0.979，`ready` 也會變成 false；baseline 的 1.0 有種子運氣成分。3-seed ensemble 在共同測試集上 AP 0.9815、P@0.85 1.0 / R 0.716，是下一步最值得做的事，但尚未接入 daemon。
+>
+> 實際 3 小時 shadow（trial 關閉、dry_run 仍 true）中，833 筆編輯有 2 筆 would-revert，兩筆都較可能是善意大幅改寫/新增；另有 1 筆 threat 詞表誤觸。**這正是預設 dry-run + trial 的原因。**
+>
+> 我們也試過把 VIP 全歷史（42,915 筆提報）＋ 90 天全部 `mw-reverted` 拿來訓練；結果在乾淨 holdout 上 precision 掉到 0.328，證明「更多歷史資料」不等於「更好的標籤」。詳見 [全歷史實驗](docs/ALL_HISTORY.md)。
+>
+> 另外用七位巡查員的 revert/rollback 歷史訓練：最近 60 天版本在巡查員 holdout 把 recall 由 0.602 提到 0.635，但 clean holdout 仍是 P 0.992 / R 0.627，低於 baseline 的 P 1.0 / R 0.648，`ready=false`；只適合當 review/ensemble 訊號。詳見 [巡查員歷史實驗](docs/PATROLLER_HISTORY.md)。
+<!-- METRICS:END -->
+
+## 檔案結構
+
+```
+vandalbot/
+  config.py        TOML 設定、密鑰只從環境變數讀取
+  wiki.py          MediaWiki API client（maxlag、重試、OAuth2/bot password）
+  diff.py          字元級 diff（前後綴修剪、長頁面保護）
+  features.py      tokenizer、數值特徵、規則訊號
+  lexicons.py      可審計的侮辱/威脅/垃圾訊息詞表
+  model.py         DAN 模型、手寫反向傳播、Adam、Platt 校準
+  metrics.py       AP、ROC-AUC、PR、ECE（不依賴 sklearn）
+  thresholds.py    模型門檻與校準參數
+  lta.py           LTA 規則載入與比對（review-only）
+  safeguards.py    所有寫入前的獨立閘門
+  actions.py       回退、警告、告警、審計
+  daemon.py        長駐 worker / --once 模式
+  store.py         SQLite：去重、審計、速率限制狀態
+  report.py        本機 dashboard
+annotator/         本機標註 UI（index.html / style.css / app.js）
+toolforge/         Toolforge setup / jobs.yaml / runners
+tools/
+  collect_vip.py   抓取並解析 VIP 月存檔
+  fetch_lta.py     解析 LTA 索引，產生待人工審核的 JSON
+  score_diff.py    對單一修訂評分（除錯/審計）
+  annotate.py      快速人工標註本機網頁 UI
+  apply_annotations.py 把人工標籤套回訓練資料
+  build_tempnew.py 建立「所有被回退的臨時/新帳號」實驗資料集
+  compare_variants.py 比較 baseline 與 temp/new 變體
+  stability.py     多時間切點、bootstrap、門檻掃描
+  build_dataset.py 建立 diff 資料集（可續傳、平行唯讀抓取）
+  train.py         訓練、校準、時間切分評估、門檻選擇
+tests/             單元測試（含梯度檢查）
+config/
+  config.toml      預設 shadow 設定
+  lta_rules.toml   人工整理的 LTA 觀察規則
+docs/
+  ARCHITECTURE.md  設計與資料流
+  TRAINING.md      資料、模型、評估細節
+  DEPLOYMENT.md    申請、測試、部署、監控
+  BRFA.md          中文 BRFA 申請草稿
+  SAFETY.md        失效模式與安全論證
+  DATA.md          標籤偏差與資料卡
+  EXPERIMENTS.md   種子變異、temp/new 實驗、live shadow 結果
+  ALL_HISTORY.md   全歷史 VIP + 90 天 mw-reverted 實驗與失敗分析
+  PATROLLER_HISTORY.md 七位巡查員 revert/rollback 歷史實驗
+  CLUEBOT_NG.md    ClueBot NG 風格架構對照與貝氏＋ANN 實驗
+  GBDT.md          完整章節變更＋元數據的 GBDT 模型
+  TRANSFORMER.md   Transformer 訓練/部署與目前結果
+  ANNOTATION.md    快速人工標註程式（本機網頁 UI）
+```
+
+## 為什麼不直接開一個「全自動回退」按鈕
+
+1. **政策**：未經 BRFA 批准運行全自動機器人，管理員可以直接封禁帳號；操作者要為每一筆編輯負責。
+2. **誤判成本**：反破壞模型的假陽性會傷害善意編者，比少回退幾筆破壞更嚴重。`mw-reverted` 標籤本身包含內容爭議下的善意回退，不是「破壞」的完美標籤。
+3. **可逆性**：回退是公開、可看見的操作；錯誤回退會出現在歷史、監視清單與用戶討論頁。
+4. **安全設計**：本專案的預設值是 `dry_run=true`、`trial_mode=true`、只允許 canary 頁面；要進入正式寫入，必須同時改設定、通過 `--check`、完成 BRFA 測試期。
+
+## Toolforge 部署
+
+已附 `toolforge/`：
+
+```bash
+bash toolforge/setup.sh
+toolforge envvars create ZWVB_BOT_NAME
+toolforge envvars create ZWVB_OAUTH_TOKEN
+toolforge envvars create ANNOTATOR_USER
+toolforge envvars create ANNOTATOR_PASSWORD
+toolforge jobs load toolforge/jobs.yaml
+```
+
+- `vandal-bot`：continuous job，預設 `dry_run=true`
+- `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
+- 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
+
+## 進入正式寫入的建議流程
+
+1. 用 shadow mode 跑至少 1–2 週，累積 `audit.jsonl`。
+2. 人工抽查「would-revert」清單，估算 precision；把誤判案例加入負樣本或白名單。
+3. 建立機器人帳號（名稱含 `Bot`），用戶頁標明操作者與任務，套用 `{{bot}}`。
+4. 在 [[Wikipedia:机器人/申请]] 提交 [[docs/BRFA.md]] 草稿，申請**小規模、可回退、有日誌**的 trial。
+5. trial 期間只開 canary 頁面/用戶，維持低速率，逐日公開日誌。
+6. BAG 批准、行政員授予 bot flag 後，才逐步放寬 `trial_mode` 與速率。
+7. 永遠保留 `STOP` 檔案與 `dry_run` 開關；定期重訓與校準。
+
+## 已知限制
+
+- **標籤噪音**：`mw-reverted` 不是「破壞」的黃金標準；VIP 檢舉也可能有爭議。模型學到的是「會被回退的編輯」，不是「客觀破壞」。
+- **語意能力有限**：字元/詞袋模型對長篇原創研究、細緻的 POV 改寫、引用造假不擅長；這些應留給人工或更大型的模型。
+- **LTA 規則需維護**：破壞者會改名、換 IP、模仿摘要；規則命中只作複核訊號。
+- **中文變體**：模型看過繁簡混合資料，但未做 OpenCC 正規化；特定變體/地區詞的召回可能較低。
+- **不是 CheckUser**：不處理傀儡的私人證據、不存取非公開資料。
+- **威脅/隱私內容**：只告警，不自動回退，避免把敏感內容複製到日誌或公開頁面。
+
+## 授權與資料
+
+- 程式碼：MIT（見 `LICENSE`）。
+- 維基百科文字與 diff：CC BY-SA 4.0；資料集僅供模型訓練/研究，使用時請保留出處與授權。
+- 模型權重是從上述資料訓練出的參數；散布時請一併說明資料來源與偏差。
+
+## 參考
+
+- [Wikipedia:機械人方針](https://zh.wikipedia.org/wiki/Wikipedia:%E6%A9%9F%E6%A2%B0%E4%BA%BA%E6%96%B9%E9%87%9D)
+- [Wikipedia:机器人/申请](https://zh.wikipedia.org/wiki/Wikipedia:%E6%9C%BA%E5%99%A8%E4%BA%BA/%E7%94%B3%E8%AF%B7)
+- [Wikipedia:当前的破坏/存档](https://zh.wikipedia.org/wiki/Wikipedia:%E5%BD%93%E5%89%8D%E7%9A%84%E7%A0%B4%E5%9D%8F/%E5%AD%98%E6%A1%A3)
+- [Wikipedia:持续出没的破坏者](https://zh.wikipedia.org/wiki/Wikipedia:%E6%8C%81%E7%BB%AD%E5%87%BA%E6%B2%A1%E7%9A%84%E7%A0%B4%E5%9D%8F%E8%80%85)

@@ -1,0 +1,496 @@
+"""The long-running worker.
+
+Usage (dry-run is the default in config.example.toml):
+
+    python -m vandalbot.daemon --config config/config.toml
+    python -m vandalbot.daemon --config config/config.toml --once 15
+
+``--once`` scores a recent window and exits; it is the recommended smoke test
+before a supervised trial.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import signal
+import sys
+import time
+
+import numpy as np
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .actions import Executor
+from .cascade import Cascade
+from .config import Config, load_config
+from .errors import BotError, ConfigError, ModelError, WikiError
+from .features import FeatureBundle
+from .pipeline import (
+    ScoredEdit,
+    build_bundle,
+    load_runtime,
+    model_exists,
+    score_bundles,
+)
+from .report import write_dashboard
+from .safeguards import DecisionEngine
+from .store import Store
+from .types import Decision, Edit
+from .wiki import MediaWikiClient, run_page_disabled
+
+LOG = logging.getLogger("vandalbot")
+
+
+@dataclass
+class PollStats:
+    changes: int = 0
+    candidates: int = 0
+    scored: int = 0
+    skipped: int = 0
+    actions: dict[str, int] | None = None
+
+    def __post_init__(self) -> None:
+        if self.actions is None:
+            self.actions = {}
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class VandalBotDaemon:
+    def __init__(self, config: Config):
+        self.config = config
+        self.bot_name = os.environ.get("ZWVB_BOT_NAME", "BSROrMaybeBot")
+        self.bot_groups: tuple[str, ...] = ()
+        self.stop_requested = False
+        self.write_paused = False
+        self.cascade = Cascade(
+            enabled=config.cascade.enabled,
+            skip_format=config.cascade.skip_format,
+            skip_redirect=config.cascade.skip_redirect,
+        )
+        self.consecutive_errors = 0
+        self._group_cache: dict[str, tuple[str, ...]] = {}
+        self.store = Store(config.resolve(config.report.db_path))
+        self.client = MediaWikiClient(
+            config.wiki,
+            config.auth,
+            allow_writes=(
+                not config.policy.dry_run
+                or (
+                    config.policy.sus_page_enabled
+                    and config.auth.mode != "none"
+                )
+            ),
+        )
+        if config.auth.mode != "none":
+            info = self.client.whoami()
+            self.bot_name = info.get("name", self.bot_name)
+            self.bot_groups = tuple(info.get("groups", []))
+        self.model = None
+        self.gbdt = None
+        self.transformer = None
+        if config.model.kind == "transformer":
+            from .transformer import TransformerModel
+            from .lta import LtaMatcher
+            self.transformer = TransformerModel.load(config.resolve(config.model.transformer_dir))
+            self.thresholds = self.transformer.thresholds
+            self.lta = LtaMatcher.from_path(
+                config.resolve(config.lta.rules_path), enabled=config.lta.enabled
+            )
+        elif config.model.kind == "gbdt":
+            from .gbdt import GBDTModel
+            from .lta import LtaMatcher
+            self.gbdt = GBDTModel.load(config.resolve(config.model.gbdt_dir))
+            self.thresholds = self.gbdt.thresholds
+            self.lta = LtaMatcher.from_path(
+                config.resolve(config.lta.rules_path), enabled=config.lta.enabled
+            )
+        else:
+            self.model, self.thresholds, self.lta = load_runtime(config)
+        self.engine = DecisionEngine(
+            config,
+            self.thresholds,
+            self.store,
+            self.bot_name,
+            self.bot_groups,
+        )
+        self.executor = Executor(config, self.client, self.store, self.bot_name)
+        self.stop_file = config.project_root / "STOP"
+
+    # ------------------------------------------------------------------ loop
+    def _run_page_stopped(self) -> bool:
+        page = self.config.policy.run_page
+        if not page:
+            return False
+        try:
+            text = self.client.read_wikitext(page)
+        except WikiError as exc:
+            LOG.warning("run-page check failed: %s", exc)
+            return False
+        if run_page_disabled(text):
+            LOG.critical("run page %s says stop", page)
+            return True
+        return False
+
+    def _install_signals(self) -> None:
+        def handler(signum, _frame):
+            LOG.warning("signal %s received; stopping", signum)
+            self.stop_requested = True
+
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                signal.signal(sig, handler)
+            except (ValueError, OSError):
+                pass
+
+    def run_forever(self, poll_seconds: float = 10.0, dashboard_every: int = 30) -> None:
+        self._install_signals()
+        LOG.info(
+            "starting bot=%s dry_run=%s trial=%s auto=%.4f",
+            self.bot_name,
+            self.config.policy.dry_run,
+            self.config.policy.trial_mode,
+            self.thresholds.effective_auto(self.config),
+        )
+        tick = 0
+        while not self.stop_requested:
+            if self.stop_file.exists():
+                LOG.warning("STOP file present; exiting")
+                break
+            if tick % 10 == 0 and self._run_page_stopped():
+                break
+            now = datetime.now(timezone.utc)
+            try:
+                stats = self.poll_once(_iso(now), _iso(now - timedelta(seconds=20)))
+                self.consecutive_errors = 0
+                if stats.candidates:
+                    LOG.info(
+                        "poll changes=%d candidates=%d actions=%s",
+                        stats.changes,
+                        stats.candidates,
+                        stats.actions,
+                    )
+                tick += 1
+                if tick % dashboard_every == 0:
+                    write_dashboard(self.config, self.store, self.thresholds)
+            except (WikiError, BotError) as exc:
+                self.consecutive_errors += 1
+                LOG.error("poll failed (%d): %s", self.consecutive_errors, exc)
+                self.store.record_error(f"poll: {exc}")
+                if self.consecutive_errors >= self.config.policy.max_consecutive_errors:
+                    self.write_paused = True
+                    LOG.critical("write pause engaged after repeated errors")
+                time.sleep(min(60.0, poll_seconds * self.consecutive_errors))
+                continue
+            except Exception as exc:  # pragma: no cover - last-resort guard
+                self.consecutive_errors += 1
+                LOG.exception("unexpected poll failure: %s", exc)
+                self.store.record_error(f"unexpected: {exc}")
+                time.sleep(min(60.0, poll_seconds * self.consecutive_errors))
+                continue
+            time.sleep(poll_seconds)
+        write_dashboard(self.config, self.store, self.thresholds)
+        self.store.close()
+
+    def run_window(self, minutes: int, max_items: int = 1500) -> PollStats:
+        if self._run_page_stopped():
+            return PollStats()
+        now = datetime.now(timezone.utc)
+        stats = self.poll_once(
+            _iso(now),
+            _iso(now - timedelta(minutes=minutes)),
+            max_items=max_items,
+        )
+        write_dashboard(self.config, self.store, self.thresholds)
+        return stats
+
+    def _attach_user_groups(self, edits: list[Edit]) -> list[Edit]:
+        """Fetch MediaWiki groups once per user, then fail closed on errors."""
+        users = list(dict.fromkeys(e.user for e in edits if e.user))
+        missing = [u for u in users if u not in self._group_cache]
+        if missing:
+            try:
+                infos = self.client.get_user_info(missing)
+            except WikiError as exc:
+                LOG.warning("user-group lookup failed: %s", exc)
+                infos = {}
+            by_norm = {
+                str(info.get("name", name)).replace("_", " ").casefold(): info
+                for name, info in infos.items()
+            }
+            for user in missing:
+                info = infos.get(user) or by_norm.get(user.replace("_", " ").casefold())
+                if info is not None:
+                    self._group_cache[user] = tuple(info.get("groups", []) or ())
+        out: list[Edit] = []
+        for edit in edits:
+            groups = self._group_cache.get(edit.user)
+            out.append(
+                replace(
+                    edit,
+                    groups=groups or (),
+                    groups_known=groups is not None,
+                )
+            )
+        return out
+
+    # ------------------------------------------------------------------ poll
+    def poll_once(self, start: str, end: str, max_items: int = 1500) -> PollStats:
+        stats = PollStats()
+        edits: list[Edit] = []
+        for rc in self.client.recent_changes(
+            start=start,
+            end=end,
+            namespaces=tuple(self.config.policy.namespaces),
+            show="!bot",
+            max_items=max_items,
+        ):
+            stats.changes += 1
+            edit = Edit.from_recentchange(rc)
+            if edit is None:
+                stats.skipped += 1
+                continue
+            if self.store.is_seen(edit.revid):
+                stats.skipped += 1
+                continue
+            if edit.is_bot:
+                stats.skipped += 1
+                self.store.mark_seen(edit.revid, action="skip", reasons=["bot"])
+                continue
+            if edit.tag_set & {t.lower() for t in self.config.policy.ignore_tags}:
+                stats.skipped += 1
+                self.store.mark_seen(
+                    edit.revid, action="skip", reasons=["counter_vandalism_tag"]
+                )
+                continue
+            edits.append(edit)
+
+        if not edits:
+            return stats
+        edits = self._attach_user_groups(edits)
+        # Hard pre-filter: do not even run the model for trusted groups.
+        trusted = set(self.config.policy.trusted_groups)
+        filtered: list[Edit] = []
+        for edit in edits:
+            hit = sorted(set(edit.groups) & trusted)
+            if hit:
+                stats.skipped += 1
+                self.store.mark_seen(
+                    edit.revid,
+                    action="skip",
+                    reasons=["trusted_group:" + ",".join(hit)],
+                )
+                continue
+            filtered.append(edit)
+        edits = filtered
+        stats.candidates = len(edits)
+        if not edits:
+            return stats
+
+        revids = [e.revid for e in edits]
+        parentids = [e.parentid for e in edits if e.parentid]
+        revisions = self.client.get_revisions(revids + parentids, content=True)
+
+        bundles: list[FeatureBundle] = []
+        contexts: list[tuple[Edit, object, object, object, str, str]] = []
+        for edit in edits:
+            current = revisions.get(edit.revid)
+            if not current or current.get("content") is None:
+                stats.skipped += 1
+                self.store.mark_seen(edit.revid, action="skip", reasons=["no_content"])
+                continue
+            old_text = ""
+            if edit.parentid:
+                parent = revisions.get(edit.parentid)
+                if not parent or parent.get("content") is None:
+                    stats.skipped += 1
+                    self.store.mark_seen(
+                        edit.revid, action="skip", reasons=["no_parent_content"]
+                    )
+                    continue
+                old_text = str(parent["content"])
+            # Trust revision metadata over the recentchanges snapshot for
+            # byte direction/old/new sizes.
+            edit = replace(
+                edit,
+                old_size=int((parent or {}).get("size", edit.old_size) or 0),
+                new_size=int(current.get("size", edit.new_size) or 0),
+            )
+            bundle, diff, lta = build_bundle(
+                edit, old_text, str(current["content"]), lta_matcher=self.lta
+            )
+            new_text = str(current["content"])
+            reason = self.cascade.check(edit, old_text, new_text)
+            if reason:
+                stats.skipped += 1
+                self.store.mark_seen(edit.revid, action="skip", reasons=[reason])
+                continue
+            bundles.append(bundle)
+            contexts.append((edit, diff, lta, bundle, old_text, new_text))
+
+        if not bundles:
+            return stats
+
+        if self.transformer is not None:
+            pairs = [
+                self.transformer.predict(edit, old_text, new_text)
+                for edit, _diff, _lta, _bundle, old_text, new_text in contexts
+            ]
+            logits = np.asarray([p[0] for p in pairs])
+            scores = np.asarray([p[1] for p in pairs])
+        elif self.gbdt is not None:
+            pairs = [
+                self.gbdt.predict(edit, old_text, new_text)
+                for edit, _diff, _lta, _bundle, old_text, new_text in contexts
+            ]
+            logits = np.asarray([p[0] for p in pairs])
+            scores = np.asarray([p[1] for p in pairs])
+        else:
+            logits, scores = score_bundles(self.model, self.thresholds.calibration, bundles)
+        stats.scored = len(bundles)
+        counts = stats.actions or {}
+        for (edit, diff, lta, bundle, _old, content), logit, score in zip(
+            contexts, logits, scores
+        ):
+            decision = self.engine.decide(
+                edit,
+                diff,
+                float(score),
+                rule_flags=bundle.rule_flags,
+                lta=lta,
+                page_content=content,
+            )
+            if self.write_paused and decision.action == "revert":
+                decision = Decision(
+                    action="review",
+                    score=float(score),
+                    reasons=decision.reasons + ["write_paused"],
+                    rule_flags=decision.rule_flags,
+                    lta_rules=decision.lta_rules,
+                    threshold=decision.threshold,
+                )
+            scored = ScoredEdit(
+                edit=edit,
+                diff=diff,
+                bundle=bundle,
+                lta=lta,
+                logit=float(logit),
+                score=float(score),
+            )
+            result = self.executor.execute(scored, decision)
+            counts[decision.action] = counts.get(decision.action, 0) + 1
+            self.store.mark_seen(
+                edit.revid,
+                score=float(score),
+                action=decision.action,
+                reasons=decision.reasons,
+            )
+            if not result.ok and decision.action == "revert":
+                self.consecutive_errors += 1
+                if self.consecutive_errors >= self.config.policy.max_consecutive_errors:
+                    self.write_paused = True
+                    LOG.critical("write pause engaged after consecutive revert errors")
+            elif result.ok:
+                self.consecutive_errors = 0
+            LOG.info(
+                "%s %.3f %s | %s | %s",
+                decision.action,
+                score,
+                edit.title[:40],
+                edit.user,
+                ",".join(decision.reasons) or "-",
+            )
+        stats.actions = counts
+        return stats
+
+
+def check_config(config: Config) -> int:
+    problems: list[str] = []
+    if config.model.kind == "transformer":
+        tdir = config.resolve(config.model.transformer_dir)
+        for name in ("model", "thresholds.json"):
+            if not (tdir / name).exists():
+                problems.append(f"Transformer artifact missing: {tdir / name}")
+        try:
+            from .transformer import TransformerModel
+            TransformerModel.load(tdir)
+        except Exception as exc:
+            problems.append(str(exc))
+    elif config.model.kind == "gbdt":
+        gbdt_dir = config.resolve(config.model.gbdt_dir)
+        for name in ("model.joblib", "feature_meta.json", "thresholds.json"):
+            if not (gbdt_dir / name).is_file():
+                problems.append(f"GBDT artifact missing: {gbdt_dir / name}")
+        try:
+            from .gbdt import GBDTModel
+            GBDTModel.load(gbdt_dir)
+        except Exception as exc:
+            problems.append(str(exc))
+    else:
+        if not model_exists(config):
+            problems.append("model artifacts are missing; run tools/train.py")
+        try:
+            load_runtime(config)
+        except (ModelError, ValueError) as exc:
+            problems.append(str(exc))
+    if config.policy.dry_run is False and config.auth.mode == "none":
+        problems.append("write mode requires auth.mode=oauth2 or botpassword")
+    if config.policy.trial_mode and not (
+        config.policy.canary_pages or config.policy.canary_users
+    ):
+        problems.append("trial_mode is on but no canary pages/users are configured")
+    if problems:
+        for problem in problems:
+            print(f"FAIL: {problem}")
+        return 1
+    print("OK: config and model artifacts look usable")
+    print(f"  dry_run={config.policy.dry_run} trial={config.policy.trial_mode}")
+    print(f"  namespaces={config.policy.namespaces}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="zhwiki neural anti-vandalism worker")
+    parser.add_argument("--config", default="config/config.toml")
+    parser.add_argument("--once", type=int, metavar="MINUTES",
+                        help="score a recent window and exit")
+    parser.add_argument("--max-items", type=int, default=1500)
+    parser.add_argument("--check", action="store_true", help="validate config/model and exit")
+    parser.add_argument("--verbose", action="store_true")
+    args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    try:
+        config = load_config(args.config)
+    except ConfigError as exc:
+        print(f"config error: {exc}", file=sys.stderr)
+        return 2
+    if args.check:
+        return check_config(config)
+    try:
+        daemon = VandalBotDaemon(config)
+    except (BotError, ValueError) as exc:
+        print(f"startup failed: {exc}", file=sys.stderr)
+        return 2
+    if args.once:
+        stats = daemon.run_window(args.once, max_items=args.max_items)
+        print(
+            f"window: changes={stats.changes} candidates={stats.candidates} "
+            f"scored={stats.scored} skipped={stats.skipped} actions={stats.actions}"
+        )
+        daemon.store.close()
+        return 0
+    daemon.run_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

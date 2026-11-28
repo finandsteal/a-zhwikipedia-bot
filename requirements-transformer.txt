@@ -1,0 +1,7 @@
+# Experimental transformer environment (CPU or GPU)
+-r requirements.txt
+torch>=2.5
+transformers>=5.0
+sentencepiece>=0.2
+accelerate>=1.0
+safetensors>=0.4

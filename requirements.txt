@@ -1,0 +1,5 @@
+numpy>=2.0
+requests>=2.31
+scikit-learn>=1.6
+joblib>=1.4
+OpenCC>=1.1

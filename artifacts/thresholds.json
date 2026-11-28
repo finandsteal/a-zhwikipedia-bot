@@ -1,0 +1,19 @@
+{
+  "auto": 0.8896703839839509,
+  "review": 0.550569938121225,
+  "ready": true,
+  "target_precision": 0.99,
+  "min_recall": 0.1,
+  "val_precision": 0.9943502824858758,
+  "val_recall": 0.6717557251908397,
+  "test_precision": 1.0,
+  "test_recall": 0.6481927710843374,
+  "calibration": {
+    "a": 0.5558627939562039,
+    "b": -0.4900441330066306,
+    "fitted": true
+  },
+  "trained_at": "2026-11-14T03:43:54+00:00",
+  "test_after": "2026-11-05T00:00:00Z",
+  "model_version": 1
+}

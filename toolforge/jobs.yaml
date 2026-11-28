@@ -1,0 +1,24 @@
+# Toolforge Jobs Framework definition.
+# Replace /data/project/zhwiki-vandal-bot if your tool account has another name.
+# Docs: https://wikitech.wikimedia.org/wiki/Help:Toolforge/Running_jobs
+---
+- name: vandal-bot
+  image: python3.13
+  command: /data/project/zhwiki-vandal-bot/toolforge/run-bot.sh
+  continuous: true
+  mem: 2Gi
+  cpu: 1
+  mount: all
+  emails: onfailure
+
+- name: annotator
+  image: python3.13
+  command: /data/project/zhwiki-vandal-bot/toolforge/run-web.sh
+  continuous: true
+  mem: 1Gi
+  cpu: 1
+  port: 8080
+  publish: "/"
+  mount: all
+  health-check-http: /healthz
+  emails: onfailure

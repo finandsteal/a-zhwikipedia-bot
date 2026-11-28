@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>zhwiki diff 標註</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong>zhwiki diff 標註</strong>
+      <span class="sub">1/A = 破壞 · 2/D = 善意 · S/Space = 跳過 · U = 復原</span>
+    </div>
+    <div class="controls">
+      <input id="search" type="search" placeholder="搜尋標題 / 用戶 / 摘要" autocomplete="off">
+      <select id="filter">
+        <option value="unlabeled" selected>未標註</option>
+        <option value="all">全部</option>
+        <option value="bad">已標破壞</option>
+        <option value="good">已標善意</option>
+        <option value="skip">已跳過</option>
+      </select>
+      <a class="export" href="/api/export">匯出 JSONL</a>
+    </div>
+  </header>
+
+  <section class="progress-wrap">
+    <div class="progress"><div id="progress-bar"></div></div>
+    <div class="stats" id="stats">載入中…</div>
+  </section>
+
+  <main id="card" class="card">
+    <div class="empty" id="empty">載入中…</div>
+  </main>
+
+  <section class="actions">
+    <button id="bad" class="btn bad" title="1 / A">破壞 <kbd>1</kbd></button>
+    <button id="good" class="btn good" title="2 / D">善意 <kbd>2</kbd></button>
+    <button id="skip" class="btn skip" title="S / Space">跳過 <kbd>S</kbd></button>
+    <button id="undo" class="btn undo" title="U">復原 <kbd>U</kbd></button>
+  </section>
+
+  <div id="toast" class="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

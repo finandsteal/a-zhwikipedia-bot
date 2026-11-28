@@ -1,0 +1,28 @@
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+.venv-*/
+venv/
+
+# Generated datasets and runtime state
+data/*
+!data/dataset.jsonl
+data/vip/
+reports/*.jsonl
+reports/*.md
+reports/*.log
+*.sqlite3
+STOP
+
+# Experimental models and build outputs
+artifacts_*/
+artifacts/*.npz.tmp
+dist/
+chatlog/
+
+# Keep the deployable DAN artifacts (model.npz is ~10 MB)
+!artifacts/model.npz
+!artifacts/vocab.json
+!artifacts/feature_meta.json
+!artifacts/thresholds.json
