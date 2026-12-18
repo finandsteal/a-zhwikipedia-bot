@@ -126,9 +126,9 @@ make check
 
 重訓後**不要直接放寬門檻**；先跑 shadow，對比新舊模型在同一批 recentchanges 上的差異。
 
-## 8. 3-seed ensemble（部署預設）
+## 8. 6 模型 ensemble（部署預設）
 
-單一 seed 的 precision 有抽樣運氣成分，因此部署使用三個 DAN 模型的機率平均：
+單一 seed 的 precision 有抽樣運氣成分，因此部署使用六個 DAN 模型的機率平均：baseline、seed 1/2/3，以及兩個多樣性成員（`min_count=4`、`lr=0.002`）。
 
 ```bash
 # 1. 用同一份資料、不同 seed 訓練（baseline 是 artifacts/）
@@ -136,12 +136,18 @@ python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed1 \
   --test-after 2026-11-05T00:00:00Z --seed 1
 python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed2 \
   --test-after 2026-11-05T00:00:00Z --seed 2
+python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed3 \
+  --test-after 2026-11-05T00:00:00Z --seed 3
+python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/min4 \
+  --test-after 2026-11-05T00:00:00Z --seed 20261114 --min-count 4
+python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/lr \
+  --test-after 2026-11-05T00:00:00Z --seed 20261114 --lr 0.002
 
 # 2. 產生 manifest、ensemble 門檻與 metrics
 make ensemble
 ```
 
-`tools/build_ensemble.py` 會驗證每個成員的 calibration、在 validation 上選門檻，並要求 VIP holdout 也達到 precision 目標；test 只用於最後報告。設定 `config/config.toml`：
+`tools/build_ensemble.py` 會驗證每個成員的 calibration、在 validation 上選門檻，並要求 VIP holdout 也達到 precision 目標；`make ensemble` 使用 `--target-precision 0.995` 作安全邊際，test 只用於最後報告。設定 `config/config.toml`：
 
 ```toml
 [model]

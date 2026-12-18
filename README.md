@@ -35,7 +35,7 @@ zh.wikipedia API
                     └────────────► SQLite / audit.jsonl / dashboard.md
 ```
 
-- **模型**：三路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題）＋ 數值特徵 → 兩層 ReLU → sigmoid。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。部署也用 **3-seed 機率平均 ensemble**（`kind = "ensemble"`）。
+- **模型**：三路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題）＋ 數值特徵 → 兩層 ReLU → sigmoid。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。部署也用 **6 模型機率平均 ensemble**（`kind = "ensemble"`）。
 - **標籤**：[[WP:VIP]] 存檔中「已封禁/已鎖定」且附 diff 的提報（高精度、量少）＋ 帶 `mw-reverted` 標籤的編輯（量大、較吵）。負樣本為存活至少 3 天的隨機主命名空間編輯。
 - **回退方式**：預設 `revert_method = "undo"`（`action=edit` + `baserevid`，需要 `edit` 權限）；若之後取得 `rollback` 權限，可切回 `"rollback"`。
 - **LTA**：從〈[持續出沒的破壞者](https://zh.wikipedia.org/wiki/Wikipedia:%E6%8C%81%E7%BB%AD%E5%87%BA%E6%B2%A1%E7%9A%84%E7%A0%B4%E5%9D%8F%E8%80%85)〉整理出**窄範圍**的觀察規則；命中只提高人工複核優先級，**不單獨構成回退理由**。
@@ -99,7 +99,7 @@ python -m tools.annotate --data data/annotation_queue.jsonl --port 8765
 
 GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更＋元數據，但實測發現**時間特徵洩漏**：樹的根節點大量使用 `hour_cos`，導致不同時段的 live 編輯全部得到 0.993–0.995。移除時間特徵後，test AP 掉到 0.776、precision 不足，`ready=false`。
 
-- 部署預設已切到 3-seed ensemble（`kind="ensemble"`）；GBDT 只保留作研究
+- 部署預設已切到 6 模型 ensemble（`kind="ensemble"`）；GBDT 只保留作研究
 - GBDT 只保留作研究，不要拿去自動回退
 - 詳細除錯：[docs/GBDT.md](docs/GBDT.md)
 
@@ -121,14 +121,14 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 | VIP holdout（129 正 + 710 負）precision | **1.0000** |
 | VIP holdout recall | **0.6667** |
 
-目前部署的 `artifacts/ensemble/` 是 3 個 seed 的機率平均（baseline + seed 1 + seed 2），門檻以 validation 與 VIP holdout 選出：
+目前部署的 `artifacts/ensemble/` 是 6 個模型的機率平均（baseline、seed 1/2/3，以及 `min_count=4`、`lr=0.002` 兩個多樣性成員）。門檻以 validation 與 VIP holdout 選出，並用 0.995 作安全邊際（高於 0.99 目標）：
 
 | 指標 | 數值 |
 |---|---|
-| test AP | **0.9517** |
-| test ROC-AUC | **0.9569** |
-| precision @ auto（0.8431） | **1.0000** |
-| recall @ auto | **0.7084** |
+| test AP | **0.9533** |
+| test ROC-AUC | **0.9588** |
+| precision @ auto（0.8428） | **1.0000** |
+| recall @ auto | **0.7253** |
 | VIP holdout precision | **1.0000** |
 | VIP holdout recall | **0.7287** |
 

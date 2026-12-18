@@ -30,4 +30,6 @@ gbdt:
 
 ensemble:
 	$(PYTHON) -m tools.build_ensemble --data data/dataset.jsonl --out artifacts/ensemble \
-		--members artifacts artifacts/ensemble/seed1 artifacts/ensemble/seed2
+		--members artifacts artifacts/ensemble/seed1 artifacts/ensemble/seed2 \
+			artifacts/ensemble/min4 artifacts/ensemble/lr artifacts/ensemble/seed3 \
+		--target-precision 0.995

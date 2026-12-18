@@ -82,7 +82,7 @@
 | 3-seed ensemble | **0.9815** | **1.0000** | **0.7156** | 1.0000 | 0.4980 |
 | baseline 單一 seed | 0.9784 | 1.0000 | 0.6831 | 1.0000 | 0.5551 |
 
-結論：baseline 的 1.0 precision 有種子運氣成分；單一模型不應視為穩定的 0.99。3-seed ensemble 在低門檻有更好的 recall，且 precision 仍 1.0。**現已接入 daemon**：部署預設 `kind = "ensemble"`，成員放在 `artifacts/ensemble/seed1/`、`artifacts/ensemble/seed2/`（baseline 仍是 `artifacts/`），由 `tools/build_ensemble.py` 產生 `manifest.json` 與 ensemble 門檻。
+結論：baseline 的 1.0 precision 有種子運氣成分；單一模型不應視為穩定的 0.99。3-seed ensemble 在低門檻有更好的 recall，且 precision 仍 1.0。**現已接入 daemon**：部署預設 `kind = "ensemble"`，成員放在 `artifacts/ensemble/`（baseline 仍是 `artifacts/`；`make ensemble` 現以 6 個成員、0.995 安全門檻建置），由 `tools/build_ensemble.py` 產生 `manifest.json` 與 ensemble 門檻。
 
 ## 6. Live 3 小時 shadow（trial 關閉、dry_run 仍為 true）
 
