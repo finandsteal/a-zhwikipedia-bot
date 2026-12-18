@@ -217,24 +217,61 @@ toolforge envvars create ANNOTATOR_PASSWORD
 toolforge jobs load toolforge/jobs.yaml
 ```
 
-- `vandal-bot`：continuous job，預設 `dry_run=true`
+- `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
 - `weekly-retrain`：每週依討論頁的誤判標記重新訓練 ensemble；通過安全門檻才替換模型
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
 
 ## 每週誤判回饋重訓
 
-討論頁（預設 `User talk:BSROrMaybeBot`）的誤判回報可由 extendedconfirmed 使用者加上
-`{{User:BSROrMaybeBot/template:yes}}`（誤報確定 → 善意編輯）或
-`{{User:BSROrMaybeBot/template:no}}`（並非誤報 → 破壞）標記。
+`config/config.toml` 的 `[feedback]` 開啟後，Toolforge 的 `weekly-retrain` job 每週會從
+`User talk:BSROrMaybeBot` 收集 extendedconfirmed（或 sysop）使用者對誤判回報加上的標記：
 
-```bash
-python -m tools.collect_feedback --config config/config.toml
-python -m tools.weekly_retrain --config config/config.toml
+- `{{User:BSROrMaybeBot/template:yes}}`：誤報確定 → 該修訂是善意編輯（label 0）
+- `{{User:BSROrMaybeBot/template:no}}`：並非誤報 → 該修訂是破壞（label 1）
+
+### 如何標記
+
+在討論頁建立一個 `== ... ==` 報告段落，放入被回退的修訂 diff 連結，再由 extendedconfirmed
+使用者於同一段落加上對應模板即可。模板可以是獨立一行，也可以是縮排在報告段落內的回覆：
+
+```wikitext
+== 誤判回報：範例條目 ==
+被回退的修訂：[[Special:Diff/12345678]]
+
+說明：這是正常的內容更新，不是破壞。--~~~~
+
+:{{User:BSROrMaybeBot/template:yes}} --~~~~
 ```
 
-`weekly_retrain.py` 會收集目前仍存在的標記、併入 `data/dataset.jsonl`（新修訂會抓取 diff）、
-重訓 6 個 ensemble 成員，並在 test precision ≥ 0.995、AP/recall 不明顯退步時才替換
+若確認不是誤判、機器的回退是正確的，則改用：
+
+```wikitext
+== 誤判回報：另一個條目 ==
+被回退的修訂：[[Special:Diff/23456789]]
+
+說明：檢查後確認這是破壞。--~~~~
+
+{{User:BSROrMaybeBot/template:no}}
+```
+
+規則：
+
+- 只接受 `allowed_groups`（預設 `extendedconfirmed`、`sysop`）使用者所加的模板；身分由討論頁修訂歷史判定，不是看簽名。
+- 同一個 `==` 段落中的所有 diff 連結會套用同一個標籤；請一則回報放一個段落。
+- 建議直接連到「被回退／被分類的那一筆原始修訂」；若連到 bot 自己的回退，工具會沿 parent 追回原始修訂。
+- 模板請使用完整名稱，不要加 `subst:`。同一段落不要同時放 `yes` 和 `no`。
+- 標籤可放在同一段落內的縮排回覆，不要求獨立新章節或獨立留言。
+
+### 手動執行與安全晉升
+
+```bash
+make feedback   # 只收集標籤 → data/feedback_labels.jsonl
+make retrain    # 收標籤 + 重訓 6 成員 ensemble + 安全晉升
+```
+
+`weekly_retrain.py` 會把回饋併入 `data/dataset_retrain.jsonl`（既有修訂覆寫標籤、新修訂抓取 diff），
+重訓 6 個 ensemble 成員，並在 `ready=true`、test precision ≥ 0.995、AP/recall 不明顯退步時才替換
 `artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
 詳細設定見 [docs/TRAINING.md](docs/TRAINING.md)。
 
