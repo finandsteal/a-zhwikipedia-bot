@@ -10,7 +10,7 @@ min_interval = 0.6
 retries = 4
 
 [auth]
-mode = "oauth2"                 # none | oauth2 | botpassword
+mode = "botpassword"          # none | oauth2 | botpassword
 username_env = "ZWVB_BOT_USER"
 password_env = "ZWVB_BOT_PASS"
 token_env = "ZWVB_OAUTH_TOKEN"
