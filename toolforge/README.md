@@ -113,6 +113,13 @@ toolforge jobs logs vandal-bot
 validation AP 提升與不退步檢查時替換 `artifacts/ensemble/`；daemon 會自動熱載入。
 設定在 `config/config.toml` 的 `[feedback]`。
 
+切換 trial mode（會修改 `config/config.toml` 並重啟 `vandal-bot`）：
+
+```bash
+bash toolforge/trial-mode.sh off   # 關閉 trial_mode，開始對一般條目運作
+bash toolforge/trial-mode.sh on    # 恢復 trial_mode（只動 canary 頁面）
+```
+
 ## 7. 標註 UI
 
 ```

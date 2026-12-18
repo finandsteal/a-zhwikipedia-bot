@@ -30,7 +30,7 @@ if [[ ! -f data/sections.jsonl ]]; then
   echo "warning: data/sections.jsonl missing; GBDT retraining will need it" >&2
 fi
 
-chmod +x toolforge/run-bot.sh toolforge/run-web.sh toolforge/run-retrain.sh toolforge/setup.sh
+chmod +x toolforge/run-bot.sh toolforge/run-web.sh toolforge/run-retrain.sh toolforge/trial-mode.sh toolforge/setup.sh
 python -m vandalbot.daemon --config config/config.toml --check || true
 echo
 echo "model artifacts:"
