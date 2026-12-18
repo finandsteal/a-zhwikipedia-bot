@@ -433,7 +433,12 @@ def check_config(config: Config) -> int:
             problems.append(str(exc))
     else:
         if not model_exists(config):
-            problems.append("model artifacts are missing; run tools/train.py")
+            if config.model.kind == "ensemble":
+                problems.append(
+                    "ensemble artifacts are missing; run tools/build_ensemble.py"
+                )
+            else:
+                problems.append("model artifacts are missing; run tools/train.py")
         try:
             load_runtime(config)
         except (ModelError, ValueError) as exc:

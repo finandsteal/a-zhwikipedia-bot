@@ -46,11 +46,12 @@ def render_dashboard(
     now = datetime.now(timezone.utc)
     day = store.counts_since(86_400)
     hour = store.counts_since(3600)
-    metrics_rel = (
-        "artifacts_gbdt/metrics.json"
-        if config.model.kind == "gbdt"
-        else "artifacts/metrics.json"
-    )
+    if config.model.kind == "gbdt":
+        metrics_rel = f"{config.model.gbdt_dir}/metrics.json"
+    elif config.model.kind == "ensemble":
+        metrics_rel = f"{config.model.ensemble_dir}/metrics.json"
+    else:
+        metrics_rel = "artifacts/metrics.json"
     metrics = _read_json(config.resolve(metrics_rel))
     test = metrics.get("test", {})
     actions = store.recent_actions(30)

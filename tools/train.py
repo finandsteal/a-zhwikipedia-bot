@@ -74,6 +74,52 @@ def row_to_bundle(row: dict) -> FeatureBundle:
     return build_feature_bundle(edit, diff, context=" ".join(filter(None, (str(row.get("context_new", "")), str(row.get("context_old", ""))))))
 
 
+def split_rows(
+    rows: list[dict],
+    test_after: str,
+    val_fraction: float = 0.15,
+) -> tuple[list[dict], list[dict], list[dict], list[dict]]:
+    """Chronological split shared by training and ensemble evaluation."""
+    for row in rows:
+        row["_ts"] = parse_timestamp(str(row.get("timestamp", "")))
+    # A small, deterministic VIP holdout gives a high-precision sanity check
+    # even when the newest time window contains almost no VIP reports.
+    vip_holdout_rows = [
+        r for r in rows
+        if r.get("source") == "vip" and int(r.get("revid", 0)) % 5 == 0
+    ]
+    holdout_ids = {int(r["revid"]) for r in vip_holdout_rows}
+    base_rows = [r for r in rows if int(r["revid"]) not in holdout_ids]
+    cutoff = parse_timestamp(test_after)
+    # Human corrections are scarce and recent: always put them in training,
+    # never in the test set.
+    human_rows = [r for r in base_rows if str(r.get("source", "")).startswith("human:")]
+    test_rows = [
+        r for r in base_rows
+        if r["_ts"] >= cutoff and not str(r.get("source", "")).startswith("human:")
+    ]
+    pool = [
+        r for r in base_rows
+        if r["_ts"] < cutoff and not str(r.get("source", "")).startswith("human:")
+    ]
+    if len(test_rows) < 20 or len(pool) < 50:
+        # Fallback for small/early datasets: chronological 80/10/10.
+        ordered = sorted(rows, key=lambda r: r["_ts"])
+        n = len(ordered)
+        n_test = max(5, int(n * 0.10))
+        n_val = max(5, int(n * 0.10))
+        test_rows = ordered[-n_test:]
+        val_rows = ordered[-(n_test + n_val):-n_test]
+        train_rows = ordered[:-(n_test + n_val)]
+        print("warning: using fallback 80/10/10 chronological split")
+    else:
+        pool.sort(key=lambda r: r["_ts"])
+        n_val = max(5, int(len(pool) * val_fraction))
+        train_rows, val_rows = pool[:-n_val], pool[-n_val:]
+    train_rows = train_rows + human_rows
+    return train_rows, val_rows, test_rows, vip_holdout_rows
+
+
 def build_vocab(bundles: list[FeatureBundle], min_count: int, max_vocab: int) -> list[str]:
     counter: Counter[str] = Counter()
     for bundle in bundles:
@@ -144,43 +190,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"no usable rows in {data_path}")
     print(f"loaded {len(rows)} rows from {data_path}")
 
-    for row in rows:
-        row["_ts"] = parse_timestamp(str(row.get("timestamp", "")))
-    # A small, deterministic VIP holdout gives a high-precision sanity check
-    # even when the newest time window contains almost no VIP reports.
-    vip_holdout_rows = [
-        r for r in rows
-        if r.get("source") == "vip" and int(r.get("revid", 0)) % 5 == 0
-    ]
-    holdout_ids = {int(r["revid"]) for r in vip_holdout_rows}
-    base_rows = [r for r in rows if int(r["revid"]) not in holdout_ids]
-    cutoff = parse_timestamp(args.test_after)
-    # Human corrections are scarce and recent: always put them in training,
-    # never in the test set.
-    human_rows = [r for r in base_rows if str(r.get("source", "")).startswith("human:")]
-    test_rows = [
-        r for r in base_rows
-        if r["_ts"] >= cutoff and not str(r.get("source", "")).startswith("human:")
-    ]
-    pool = [
-        r for r in base_rows
-        if r["_ts"] < cutoff and not str(r.get("source", "")).startswith("human:")
-    ]
-    if len(test_rows) < 20 or len(pool) < 50:
-        # Fallback for small/early datasets: chronological 80/10/10.
-        ordered = sorted(rows, key=lambda r: r["_ts"])
-        n = len(ordered)
-        n_test = max(5, int(n * 0.10))
-        n_val = max(5, int(n * 0.10))
-        test_rows = ordered[-n_test:]
-        val_rows = ordered[-(n_test + n_val):-n_test]
-        train_rows = ordered[:-(n_test + n_val)]
-        print("warning: using fallback 80/10/10 chronological split")
-    else:
-        pool.sort(key=lambda r: r["_ts"])
-        n_val = max(5, int(len(pool) * args.val_fraction))
-        train_rows, val_rows = pool[:-n_val], pool[-n_val:]
-    train_rows = train_rows + human_rows
+    train_rows, val_rows, test_rows, vip_holdout_rows = split_rows(
+        rows, args.test_after, args.val_fraction
+    )
 
     if not train_rows or not val_rows or not test_rows:
         raise SystemExit("split produced an empty partition")

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "averaging": "probability",
+  "members": [
+    {
+      "path": "artifacts",
+      "weight": 1.0
+    },
+    {
+      "path": "artifacts/ensemble/seed1",
+      "weight": 1.0
+    },
+    {
+      "path": "artifacts/ensemble/seed2",
+      "weight": 1.0
+    }
+  ]
+}

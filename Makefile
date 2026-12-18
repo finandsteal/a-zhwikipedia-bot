@@ -27,3 +27,7 @@ sections:
 
 gbdt:
 	$(GBDT_PYTHON) -m tools.train_gbdt --data data/sections.jsonl --out artifacts_gbdt --test-after 2026-11-05T00:00:00Z
+
+ensemble:
+	$(PYTHON) -m tools.build_ensemble --data data/dataset.jsonl --out artifacts/ensemble \
+		--members artifacts artifacts/ensemble/seed1 artifacts/ensemble/seed2

@@ -40,10 +40,11 @@ class AuthConfig:
 
 @dataclass(frozen=True)
 class ModelConfig:
-    # dan | gbdt
-    kind: str = "dan"  # dan | gbdt | transformer
+    # dan | ensemble | gbdt | transformer
+    kind: str = "dan"  # dan | ensemble | gbdt | transformer
     gbdt_dir: str = "artifacts_gbdt"
     transformer_dir: str = "artifacts_transformer"
+    ensemble_dir: str = "artifacts_ensemble"
     path: str = "artifacts/model.npz"
     vocab_path: str = "artifacts/vocab.json"
     meta_path: str = "artifacts/feature_meta.json"
@@ -183,8 +184,10 @@ class Config:
             raise ConfigError("wiki.api_url must use https")
         if self.auth.mode not in {"none", "oauth2", "botpassword"}:
             raise ConfigError("auth.mode must be none, oauth2, or botpassword")
-        if self.model.kind not in {"dan", "gbdt", "transformer"}:
-            raise ConfigError("model.kind must be dan or gbdt")
+        if self.model.kind not in {"dan", "ensemble", "gbdt", "transformer"}:
+            raise ConfigError(
+                "model.kind must be dan, ensemble, gbdt, or transformer"
+            )
         if self.auth.mode != "none" and self.policy.dry_run is False:
             pass  # credentials are checked at client construction
         for name in ("auto_threshold",):

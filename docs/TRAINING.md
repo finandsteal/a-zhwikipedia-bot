@@ -126,7 +126,30 @@ make check
 
 重訓後**不要直接放寬門檻**；先跑 shadow，對比新舊模型在同一批 recentchanges 上的差異。
 
-## 8. 常見問題
+## 8. 3-seed ensemble（部署預設）
+
+單一 seed 的 precision 有抽樣運氣成分，因此部署使用三個 DAN 模型的機率平均：
+
+```bash
+# 1. 用同一份資料、不同 seed 訓練（baseline 是 artifacts/）
+python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed1 \
+  --test-after 2026-11-05T00:00:00Z --seed 1
+python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed2 \
+  --test-after 2026-11-05T00:00:00Z --seed 2
+
+# 2. 產生 manifest、ensemble 門檻與 metrics
+make ensemble
+```
+
+`tools/build_ensemble.py` 會驗證每個成員的 calibration、在 validation 上選門檻，並要求 VIP holdout 也達到 precision 目標；test 只用於最後報告。設定 `config/config.toml`：
+
+```toml
+[model]
+kind = "ensemble"
+ensemble_dir = "artifacts/ensemble"
+```
+
+## 9. 常見問題
 
 **Q: 為什麼 validation AP 不錯，test precision 卻不到 0.99？**
 

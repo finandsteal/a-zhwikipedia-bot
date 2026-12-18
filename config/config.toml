@@ -16,7 +16,8 @@ password_env = "ZWVB_BOT_PASS"
 token_env = "ZWVB_OAUTH_TOKEN"
 
 [model]
-kind = "dan"                 # dan | gbdt
+kind = "ensemble"            # dan | ensemble | gbdt | transformer
+ensemble_dir = "artifacts/ensemble"  # used when kind = "ensemble"
 path = "artifacts/model.npz"
 vocab_path = "artifacts/vocab.json"
 meta_path = "artifacts/feature_meta.json"
