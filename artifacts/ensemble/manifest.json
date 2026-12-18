@@ -3,7 +3,7 @@
   "averaging": "probability",
   "members": [
     {
-      "path": "artifacts",
+      "path": "artifacts/ensemble/base",
       "weight": 1.0
     },
     {

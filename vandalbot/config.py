@@ -165,6 +165,31 @@ class ReportConfig:
 
 
 @dataclass(frozen=True)
+class FeedbackConfig:
+    enabled: bool = False
+    talk_page: str = "User talk:BSROrMaybeBot"
+    # The template pages currently contain 「誤報確定」 (yes) and 「並非誤報」 (no).
+    yes_template: str = "User:BSROrMaybeBot/template:yes"
+    no_template: str = "User:BSROrMaybeBot/template:no"
+    yes_label: str = "good"
+    no_label: str = "bad"
+    allowed_groups: list[str] = field(
+        default_factory=lambda: ["extendedconfirmed", "sysop"]
+    )
+    label_weight: float = 5.0
+    max_history_revisions: int = 500
+    include_archives: bool = True
+    labels_file: str = "data/feedback_labels.jsonl"
+    retrain_base_dataset: str = "data/dataset.jsonl"
+    retrain_dataset: str = "data/dataset_retrain.jsonl"
+    staging_dir: str = "artifacts/.ensemble_staging"
+    target_precision: float = 0.995
+    test_after: str = "2026-11-05T00:00:00Z"
+    min_feedback_labels: int = 1
+    promotion_tolerance: float = 0.002
+
+
+@dataclass(frozen=True)
 class Config:
     wiki: WikiConfig
     auth: AuthConfig
@@ -174,6 +199,7 @@ class Config:
     report: ReportConfig
     source_path: Path
     cascade: CascadeConfig = field(default_factory=CascadeConfig)
+    feedback: FeedbackConfig = field(default_factory=FeedbackConfig)
 
     def validate(self) -> None:
         if self.wiki.maxlag < 0:
@@ -222,6 +248,22 @@ class Config:
                 "policy.auto_threshold is set while allow_unready_model is false; "
                 "set allow_unready_model=true only for a supervised experiment"
             )
+        if self.feedback.yes_label not in {"bad", "good"}:
+            raise ConfigError("feedback.yes_label must be bad or good")
+        if self.feedback.no_label not in {"bad", "good"}:
+            raise ConfigError("feedback.no_label must be bad or good")
+        if not self.feedback.allowed_groups:
+            raise ConfigError("feedback.allowed_groups must not be empty")
+        if self.feedback.label_weight <= 0:
+            raise ConfigError("feedback.label_weight must be > 0")
+        if self.feedback.max_history_revisions < 1:
+            raise ConfigError("feedback.max_history_revisions must be >= 1")
+        if not 0.0 < self.feedback.target_precision <= 1.0:
+            raise ConfigError("feedback.target_precision must be in (0, 1]")
+        if self.feedback.min_feedback_labels < 0:
+            raise ConfigError("feedback.min_feedback_labels must be >= 0")
+        if self.feedback.promotion_tolerance < 0:
+            raise ConfigError("feedback.promotion_tolerance must be >= 0")
 
     @property
     def project_root(self) -> Path:
@@ -246,6 +288,7 @@ _SECTIONS: dict[str, type] = {
     "cascade": CascadeConfig,
     "lta": LtaConfig,
     "report": ReportConfig,
+    "feedback": FeedbackConfig,
 }
 
 

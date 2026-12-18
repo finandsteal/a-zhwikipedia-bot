@@ -17,7 +17,7 @@
   },
   "members": [
     {
-      "path": "artifacts",
+      "path": "artifacts/ensemble/base",
       "weight": 1.0
     },
     {
@@ -146,5 +146,5 @@
   "roc_auc": 0.9588460885796708,
   "brier_test": 0.06875570076255039,
   "ece_test": 0.0649054207583219,
-  "trained_at": "2026-12-18T14:20:03+00:00"
+  "trained_at": "2026-12-18T14:29:44+00:00"
 }

@@ -121,8 +121,54 @@ class VandalBotDaemon:
         )
         self.executor = Executor(config, self.client, self.store, self.bot_name)
         self.stop_file = config.project_root / "STOP"
+        self._loaded_model_signature = self._model_signature()
 
     # ------------------------------------------------------------------ loop
+    def _model_signature(self):
+        kind = self.config.model.kind
+        if kind == "ensemble":
+            ensemble_dir = self.config.resolve(self.config.model.ensemble_dir)
+            files = [ensemble_dir / "manifest.json", ensemble_dir / "thresholds.json"]
+        elif kind == "dan":
+            files = [
+                self.config.resolve(self.config.model.path),
+                self.config.resolve(self.config.model.thresholds_path),
+            ]
+        else:
+            return None
+        signature = []
+        for path in files:
+            try:
+                stat = path.stat()
+                signature.append((str(path), stat.st_mtime_ns, stat.st_size))
+            except OSError:
+                signature.append((str(path), None, None))
+        return tuple(signature)
+
+    def _maybe_reload_model(self) -> None:
+        kind = self.config.model.kind
+        if kind not in {"dan", "ensemble"}:
+            return
+        signature = self._model_signature()
+        if signature == self._loaded_model_signature:
+            return
+        try:
+            model, thresholds, lta = load_runtime(self.config)
+        except Exception as exc:
+            LOG.error("model reload failed: %s", exc)
+            return
+        self.model = model
+        self.thresholds = thresholds
+        self.lta = lta
+        self.engine.thresholds = thresholds
+        self._loaded_model_signature = signature
+        LOG.info(
+            "reloaded model kind=%s auto=%.4f ready=%s",
+            kind,
+            thresholds.effective_auto(self.config),
+            thresholds.ready,
+        )
+
     def _run_page_stopped(self) -> bool:
         page = self.config.policy.run_page
         if not page:
@@ -159,6 +205,7 @@ class VandalBotDaemon:
         )
         tick = 0
         while not self.stop_requested:
+            self._maybe_reload_model()
             if self.stop_file.exists():
                 LOG.warning("STOP file present; exiting")
                 break

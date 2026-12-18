@@ -92,3 +92,23 @@ dir = "reports"
 audit_jsonl = "reports/audit.jsonl"
 db_path = "data/state.sqlite3"
 dashboard_md = "reports/dashboard.md"
+
+[feedback]
+enabled = true
+talk_page = "User talk:BSROrMaybeBot"
+yes_template = "User:BSROrMaybeBot/template:yes"
+no_template = "User:BSROrMaybeBot/template:no"
+yes_label = "good"            # template:yes = 誤報確定 → 善意編輯
+no_label = "bad"              # template:no = 並非誤報 → 破壞
+allowed_groups = ["extendedconfirmed", "sysop"]
+label_weight = 5.0
+max_history_revisions = 500
+include_archives = true
+labels_file = "data/feedback_labels.jsonl"
+retrain_base_dataset = "data/dataset.jsonl"
+retrain_dataset = "data/dataset_retrain.jsonl"
+staging_dir = "artifacts/.ensemble_staging"
+target_precision = 0.995
+test_after = "2026-11-05T00:00:00Z"
+min_feedback_labels = 1
+promotion_tolerance = 0.002

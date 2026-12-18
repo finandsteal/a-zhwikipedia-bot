@@ -131,7 +131,9 @@ make check
 單一 seed 的 precision 有抽樣運氣成分，因此部署使用六個 DAN 模型的機率平均：baseline、seed 1/2/3，以及兩個多樣性成員（`min_count=4`、`lr=0.002`）。
 
 ```bash
-# 1. 用同一份資料、不同 seed 訓練（baseline 是 artifacts/）
+# 1. 用同一份資料、不同 seed 訓練（baseline 也放在 ensemble 內）
+python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/base \
+  --test-after 2026-11-05T00:00:00Z --seed 20261114
 python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed1 \
   --test-after 2026-11-05T00:00:00Z --seed 1
 python -m tools.train --data data/dataset.jsonl --out artifacts/ensemble/seed2 \
@@ -154,6 +156,29 @@ make ensemble
 kind = "ensemble"
 ensemble_dir = "artifacts/ensemble"
 ```
+
+### 每週誤判回饋重訓
+
+`config/config.toml` 的 `[feedback]` 控制：
+
+- `talk_page`：錯誤回報所在的討論頁
+- `yes_template` / `no_template`：`template:yes` 是「誤報確定」，`template:no` 是「並非誤報」
+- `yes_label` / `no_label`：預設 `good` / `bad`（即 `yes` → label 0，`no` → label 1）
+- `allowed_groups`：只有這些群組的使用者加上的標記才算數（預設 `extendedconfirmed`、`sysop`）
+- `label_weight`：回饋標籤在訓練中的權重
+- `target_precision`：新 ensemble 必須達到的 precision（預設 0.995）
+- `promotion_tolerance`：允許的 AP/recall 波動，避免每週因雜訊亂換模型
+
+手動執行：
+
+```bash
+make feedback   # 只收集標記 → data/feedback_labels.jsonl
+make retrain    # 收標記 + 重訓 + 安全晉升
+```
+
+Toolforge 的 `weekly-retrain` 排程 job 每週執行 `toolforge/run-retrain.sh`。結果會寫入
+`reports/retrain.json` 與 `reports/retrain_history.jsonl`；只有通過門檻才會替換
+`artifacts/ensemble/`，並由 daemon 熱載入。
 
 ## 9. 常見問題
 

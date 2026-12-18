@@ -6,7 +6,7 @@
 
 - Toolforge tool account（例如 `zhwiki-vandal-bot`）
 - 專案放在 `/data/project/zhwiki-vandal-bot`
-- 兩個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，Basic auth）
+- 三個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，Basic auth）、`weekly-retrain`（每週回饋重訓）
 - envvars：`ZWVB_BOT_NAME`、`ZWVB_OAUTH_TOKEN`、`ANNOTATOR_USER`、`ANNOTATOR_PASSWORD`
 
 ## 1. 上傳程式
@@ -106,6 +106,12 @@ toolforge jobs logs vandal-bot
 `jobs.yaml` 的路徑固定為 `/data/project/zhwiki-vandal-bot`；tool 名稱不同就要全域替換。
 
 `annotator` 只在設定 `ANNOTATOR_PASSWORD` 才啟動，否則 `run-web.sh` 會直接失敗（刻意的 fail-closed）。
+
+`weekly-retrain` 每週（`@weekly`）執行 `toolforge/run-retrain.sh`，
+會從 `User talk:BSROrMaybeBot` 收集 extendedconfirmed 使用者的
+`template:yes` / `template:no` 誤判標記，重訓 6 成員 ensemble，只在通過
+precision 與不退步檢查時替換 `artifacts/ensemble/`；daemon 會自動熱載入。
+設定在 `config/config.toml` 的 `[feedback]`。
 
 ## 7. 標註 UI
 

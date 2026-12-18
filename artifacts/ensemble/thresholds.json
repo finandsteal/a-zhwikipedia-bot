@@ -13,7 +13,7 @@
     "b": 0.0,
     "fitted": false
   },
-  "trained_at": "2026-12-18T14:20:03+00:00",
+  "trained_at": "2026-12-18T14:29:44+00:00",
   "test_after": "2026-11-05T00:00:00Z",
   "model_version": 1
 }

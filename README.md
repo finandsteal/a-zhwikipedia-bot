@@ -151,6 +151,8 @@ vandalbot/
   features.py      tokenizer、數值特徵、規則訊號
   lexicons.py      可審計的侮辱/威脅/垃圾訊息詞表
   model.py         DAN 模型、手寫反向傳播、Adam、Platt 校準
+  ensemble.py      多模型機率平均
+  feedback.py      解析討論頁的誤判回報模板
   metrics.py       AP、ROC-AUC、PR、ECE（不依賴 sklearn）
   thresholds.py    模型門檻與校準參數
   lta.py           LTA 規則載入與比對（review-only）
@@ -167,6 +169,9 @@ tools/
   score_diff.py    對單一修訂評分（除錯/審計）
   annotate.py      快速人工標註本機網頁 UI
   apply_annotations.py 把人工標籤套回訓練資料
+  collect_feedback.py 從討論頁收集 extendedconfirmed 的誤判標記
+  build_ensemble.py 建置多模型 ensemble
+  weekly_retrain.py 每週回饋重訓與安全晉升
   build_tempnew.py 建立「所有被回退的臨時/新帳號」實驗資料集
   compare_variants.py 比較 baseline 與 temp/new 變體
   stability.py     多時間切點、bootstrap、門檻掃描
@@ -214,7 +219,24 @@ toolforge jobs load toolforge/jobs.yaml
 
 - `vandal-bot`：continuous job，預設 `dry_run=true`
 - `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
+- `weekly-retrain`：每週依討論頁的誤判標記重新訓練 ensemble；通過安全門檻才替換模型
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
+
+## 每週誤判回饋重訓
+
+討論頁（預設 `User talk:BSROrMaybeBot`）的誤判回報可由 extendedconfirmed 使用者加上
+`{{User:BSROrMaybeBot/template:yes}}`（誤報確定 → 善意編輯）或
+`{{User:BSROrMaybeBot/template:no}}`（並非誤報 → 破壞）標記。
+
+```bash
+python -m tools.collect_feedback --config config/config.toml
+python -m tools.weekly_retrain --config config/config.toml
+```
+
+`weekly_retrain.py` 會收集目前仍存在的標記、併入 `data/dataset.jsonl`（新修訂會抓取 diff）、
+重訓 6 個 ensemble 成員，並在 test precision ≥ 0.995、AP/recall 不明顯退步時才替換
+`artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
+詳細設定見 [docs/TRAINING.md](docs/TRAINING.md)。
 
 ## 進入正式寫入的建議流程
 

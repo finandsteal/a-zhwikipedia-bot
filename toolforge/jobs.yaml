@@ -22,3 +22,13 @@
   mount: all
   health-check-http: /healthz
   emails: onfailure
+
+- name: weekly-retrain
+  image: python3.13
+  command: /data/project/zhwiki-vandal-bot/toolforge/run-retrain.sh
+  schedule: "@weekly"
+  timeout: 3600
+  mem: 2Gi
+  cpu: 1
+  mount: all
+  emails: onfailure

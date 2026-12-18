@@ -12,12 +12,14 @@ data/vip/
 reports/*.jsonl
 reports/*.md
 reports/*.log
+reports/retrain.json
 *.sqlite3
 STOP
 
 # Experimental models and build outputs
 artifacts_*/
 artifacts/*.npz.tmp
+artifacts/.ensemble_*/
 dist/
 chatlog/
 
