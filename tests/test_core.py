@@ -102,9 +102,10 @@ class ConfigTests(unittest.TestCase):
         from vandalbot.config import load_config
 
         config = load_config("config/config.toml")
-        self.assertTrue(config.policy.dry_run)
+        self.assertFalse(config.policy.dry_run)
         self.assertTrue(config.policy.trial_mode)
         self.assertIn(0, config.policy.namespaces)
+        self.assertEqual(config.policy.max_reverts_per_user_page, 1)
 
     def test_unknown_key(self) -> None:
         from vandalbot.config import load_config

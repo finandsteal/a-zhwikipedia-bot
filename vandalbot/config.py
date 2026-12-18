@@ -71,6 +71,8 @@ class PolicyConfig:
     max_reverts_per_minute: int = 4
     max_reverts_per_hour: int = 40
     max_reverts_per_day: int = 200
+    # Never revert the same user more than this many times on the same page.
+    max_reverts_per_user_page: int = 1
     per_user_cooldown_seconds: int = 900
     per_page_cooldown_seconds: int = 900
     max_consecutive_errors: int = 3
@@ -207,6 +209,7 @@ class Config:
             ("max_reverts_per_minute", self.policy.max_reverts_per_minute),
             ("max_reverts_per_hour", self.policy.max_reverts_per_hour),
             ("max_reverts_per_day", self.policy.max_reverts_per_day),
+            ("max_reverts_per_user_page", self.policy.max_reverts_per_user_page),
             ("max_consecutive_errors", self.policy.max_consecutive_errors),
         ):
             if value < 1:

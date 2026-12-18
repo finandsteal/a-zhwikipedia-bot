@@ -145,6 +145,17 @@ class Store:
             ).fetchone()
         return float(row["ts"]) if row and row["ts"] is not None else None
 
+    def count_reverts_for_user_title(self, user: str, title: str) -> int:
+        """Count real (non-dry-run) reverts of this user on this page."""
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT COUNT(*) AS n FROM actions "
+                "WHERE user=? AND title=? AND dry_run=0 "
+                "AND action IN ('revert','rollback')",
+                (user, title),
+            ).fetchone()
+        return int(row["n"] if row else 0)
+
     # --------------------------------------------------------------- warnings
     def record_warning(self, *, user: str, revid: int, detail: str = "") -> None:
         with self._lock:

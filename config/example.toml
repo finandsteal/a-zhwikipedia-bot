@@ -45,6 +45,7 @@ max_edit_bytes = 50000
 max_reverts_per_minute = 4
 max_reverts_per_hour = 40
 max_reverts_per_day = 200
+max_reverts_per_user_page = 1
 per_user_cooldown_seconds = 900
 per_page_cooldown_seconds = 900
 max_consecutive_errors = 3

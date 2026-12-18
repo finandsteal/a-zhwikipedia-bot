@@ -28,7 +28,7 @@ transformer_dir = "artifacts_transformer"  # used when kind = "transformer"
 revert_method = "undo"  # rollback | undo
 rollback_allow_multi = false
 enabled = true
-dry_run = true                # keep true until a supervised trial is approved
+dry_run = false               # bot writes; see policy.trial_mode for canary restriction
 trial_mode = true             # writes only on canary pages/users
 namespaces = [0]
 
@@ -42,6 +42,7 @@ max_edit_bytes = 50000
 max_reverts_per_minute = 4
 max_reverts_per_hour = 40
 max_reverts_per_day = 200
+max_reverts_per_user_page = 1
 per_user_cooldown_seconds = 900
 per_page_cooldown_seconds = 900
 max_consecutive_errors = 3

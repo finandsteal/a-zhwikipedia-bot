@@ -203,6 +203,11 @@ class DecisionEngine:
             last_page = self.store.last_action_for_title(edit.title)
             if last_page is not None and now - last_page < policy.per_page_cooldown_seconds:
                 return result("review", "page_cooldown")
+            if (
+                self.store.count_reverts_for_user_title(edit.user, edit.title)
+                >= policy.max_reverts_per_user_page
+            ):
+                return result("review", "user_page_revert_limit")
 
         if policy.dry_run:
             return result("revert", "dry_run")

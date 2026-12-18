@@ -195,6 +195,51 @@ class SafeguardTests(unittest.TestCase):
         self.assertEqual(decision.action, "review")
         self.assertIn("rate_limit_minute", decision.reasons)
 
+    def test_user_page_revert_limit(self) -> None:
+        engine = self._engine(
+            _config(
+                dry_run=False,
+                per_user_cooldown_seconds=0,
+                per_page_cooldown_seconds=0,
+                max_reverts_per_user_page=1,
+            )
+        )
+        self.store.record_action(
+            revid=1, title="Example article", user="~2026-12345-1", score=0.99,
+            action="revert", dry_run=False,
+        )
+        decision = engine.decide(_edit(), _diff("x" * 30), 0.99)
+        self.assertEqual(decision.action, "review")
+        self.assertIn("user_page_revert_limit", decision.reasons)
+
+    def test_user_page_limit_is_configurable_and_ignores_dry_run(self) -> None:
+        engine = self._engine(
+            _config(
+                dry_run=False,
+                per_user_cooldown_seconds=0,
+                per_page_cooldown_seconds=0,
+                max_reverts_per_user_page=2,
+            )
+        )
+        # Dry-run records must not consume the real-revert allowance.
+        self.store.record_action(
+            revid=1, title="Example article", user="~2026-12345-1", score=0.99,
+            action="revert", dry_run=True,
+        )
+        self.assertEqual(engine.decide(_edit(), _diff("x" * 30), 0.99).action, "revert")
+        self.store.record_action(
+            revid=2, title="Example article", user="~2026-12345-1", score=0.99,
+            action="revert", dry_run=False,
+        )
+        self.assertEqual(engine.decide(_edit(), _diff("x" * 30), 0.99).action, "revert")
+        self.store.record_action(
+            revid=3, title="Example article", user="~2026-12345-1", score=0.99,
+            action="revert", dry_run=False,
+        )
+        decision = engine.decide(_edit(), _diff("x" * 30), 0.99)
+        self.assertEqual(decision.action, "review")
+        self.assertIn("user_page_revert_limit", decision.reasons)
+
     def test_trial_mode(self) -> None:
         engine = self._engine(_config(trial_mode=True, canary_pages=[]))
         decision = engine.decide(_edit(), _diff("x" * 30), 0.99)
