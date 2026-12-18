@@ -32,6 +32,7 @@ from tools.collect_feedback import (
 )
 from vandalbot.config import AuthConfig, load_config
 from vandalbot.types import Edit
+from vandalbot.update_check import compare_models
 from vandalbot.wiki import MediaWikiClient
 
 MEMBER_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -308,37 +309,6 @@ def _promote(staging: Path, final: Path, project_root: Path) -> None:
         raise
 
 
-def _should_promote(
-    candidate: dict,
-    current: dict,
-    *,
-    target_precision: float,
-    tolerance: float,
-) -> tuple[bool, str]:
-    if not candidate.get("ready"):
-        return False, "candidate_not_ready"
-    test = candidate.get("test", {})
-    if float(test.get("precision", 0.0)) < target_precision:
-        return False, "candidate_test_precision_below_target"
-    if current:
-        current_test = current.get("test", {})
-        current_val = current.get("val", {})
-        candidate_val = candidate.get("val", {})
-        if float(test.get("average_precision", 0.0)) + tolerance < float(
-            current_test.get("average_precision", 0.0)
-        ):
-            return False, "test_average_precision_regressed"
-        if float(test.get("recall", 0.0)) + tolerance < float(
-            current_test.get("recall", 0.0)
-        ):
-            return False, "test_recall_regressed"
-        if float(candidate_val.get("average_precision", 0.0)) + tolerance < float(
-            current_val.get("average_precision", 0.0)
-        ):
-            return False, "validation_average_precision_regressed"
-    return True, "promoted"
-
-
 def _write_report(
     report_dir: Path,
     payload: dict,
@@ -417,12 +387,14 @@ def main(argv: list[str] | None = None) -> int:
         if current_path.is_file()
         else {}
     )
-    promote, reason = _should_promote(
+    decision = compare_models(
         candidate,
         current,
         target_precision=feedback.target_precision,
         tolerance=feedback.promotion_tolerance,
+        min_improvement=feedback.min_improvement,
     )
+    promote, reason = decision.promote, decision.reason
     promoted = False
     if promote and not args.no_promote:
         _promote(staging, final, project_root)

@@ -167,7 +167,8 @@ ensemble_dir = "artifacts/ensemble"
 - `allowed_groups`：只有這些群組的使用者加上的標記才算數（預設 `extendedconfirmed`、`sysop`）
 - `label_weight`：回饋標籤在訓練中的權重
 - `target_precision`：新 ensemble 必須達到的 precision（預設 0.995）
-- `promotion_tolerance`：允許的 AP/recall 波動，避免每週因雜訊亂換模型
+- `min_improvement`：validation AP 至少要提升多少才會晉升（預設 0.001）
+- `promotion_tolerance`：test precision/AP/recall 允許的波動，避免每週因雜訊亂換模型
 
 手動執行：
 
@@ -179,6 +180,11 @@ make retrain    # 收標記 + 重訓 + 安全晉升
 Toolforge 的 `weekly-retrain` 排程 job 每週執行 `toolforge/run-retrain.sh`。結果會寫入
 `reports/retrain.json` 與 `reports/retrain_history.jsonl`；只有通過門檻才會替換
 `artifacts/ensemble/`，並由 daemon 熱載入。
+
+`vandalbot/update_check.py` 的規則是：新模型 validation AP 必須比現行模型高至少
+`min_improvement`，test precision 必須 ≥ `target_precision`，且 test precision/AP/recall
+不得比現行模型低超過 `promotion_tolerance`。可用 `python -m tools.check_update
+--candidate <metrics.json> --current <metrics.json>` 手動比較。
 
 ## 9. 常見問題
 

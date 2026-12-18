@@ -111,4 +111,5 @@ staging_dir = "artifacts/.ensemble_staging"
 target_precision = 0.995
 test_after = "2026-11-05T00:00:00Z"
 min_feedback_labels = 1
+min_improvement = 0.001
 promotion_tolerance = 0.002

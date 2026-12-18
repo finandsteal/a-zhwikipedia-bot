@@ -271,8 +271,18 @@ make retrain    # 收標籤 + 重訓 6 成員 ensemble + 安全晉升
 ```
 
 `weekly_retrain.py` 會把回饋併入 `data/dataset_retrain.jsonl`（既有修訂覆寫標籤、新修訂抓取 diff），
-重訓 6 個 ensemble 成員，並在 `ready=true`、test precision ≥ 0.995、AP/recall 不明顯退步時才替換
+重訓 6 個 ensemble 成員，再由 `vandalbot/update_check.py` 自動比較新舊模型：只有當
+validation AP 至少提升 `min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，
+且 test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才替換
 `artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
+也可手動比較兩份 metrics：
+
+```bash
+python -m tools.check_update \
+  --candidate artifacts/.ensemble_staging/metrics.json \
+  --current artifacts/ensemble/metrics.json
+```
+
 詳細設定見 [docs/TRAINING.md](docs/TRAINING.md)。
 
 ## 進入正式寫入的建議流程

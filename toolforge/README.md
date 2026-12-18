@@ -110,7 +110,7 @@ toolforge jobs logs vandal-bot
 `weekly-retrain` 每週（`@weekly`）執行 `toolforge/run-retrain.sh`，
 會從 `User talk:BSROrMaybeBot` 收集 extendedconfirmed 使用者的
 `template:yes` / `template:no` 誤判標記，重訓 6 成員 ensemble，只在通過
-precision 與不退步檢查時替換 `artifacts/ensemble/`；daemon 會自動熱載入。
+validation AP 提升與不退步檢查時替換 `artifacts/ensemble/`；daemon 會自動熱載入。
 設定在 `config/config.toml` 的 `[feedback]`。
 
 ## 7. 標註 UI
