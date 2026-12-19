@@ -72,7 +72,7 @@ make once
 python -m tools.score_diff --revid 95582737
 
 # 8. 快速人工標註（本機網頁 UI）
-python -m tools.annotate --data data/annotation_queue.jsonl --port 8765
+python -m tools.annotate --data reports/review_queue.jsonl --port 8765
 # 打開 http://127.0.0.1:8765/
 ```
 

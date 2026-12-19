@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from vandalbot.annotation import AnnotationStore, load_queue
+from tools.annotate import AnnotationApp
 
 
 class AnnotationTests(unittest.TestCase):
@@ -53,6 +54,28 @@ class AnnotationTests(unittest.TestCase):
             self.assertEqual(items[0]["revid"], 10)
             self.assertIn("world", items[0]["added"])
             self.assertIn("diff=10", items[0]["url"])
+
+    def test_missing_queue_is_empty(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(load_queue(Path(tmp) / "missing.jsonl"), [])
+
+    def test_annotator_reloads_new_review_items(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "review_queue.jsonl"
+            path.write_text(
+                json.dumps({"revid": 1, "title": "One", "added": "a"}) + "\n",
+                encoding="utf-8",
+            )
+            store = AnnotationStore(Path(tmp) / "labels.sqlite3")
+            app = AnnotationApp(load_queue(path), store, source=path)
+            self.assertEqual([item["revid"] for item in app.items], [1])
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write(
+                    json.dumps({"revid": 2, "title": "Two", "added": "b"}) + "\n"
+                )
+            app.reload_if_changed()
+            self.assertEqual([item["revid"] for item in app.items], [1, 2])
+            store.close()
 
 
 if __name__ == "__main__":

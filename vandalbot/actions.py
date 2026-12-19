@@ -67,6 +67,7 @@ class Executor:
             "parentid": scored.edit.parentid,
             "title": scored.edit.title,
             "user": scored.edit.user,
+            "edit_timestamp": scored.edit.timestamp,
             "score": round(scored.score, 6),
             "logit": round(scored.logit, 4),
             "action": decision.action,
@@ -93,10 +94,17 @@ class Executor:
             "parentid": scored.edit.parentid,
             "title": scored.edit.title,
             "user": scored.edit.user,
+            "timestamp": scored.edit.timestamp,
+            "comment": one_line(scored.edit.comment, 160),
+            "source": "review",
             "score": round(scored.score, 6),
             "reasons": decision.reasons,
             "rule_flags": decision.rule_flags,
             "lta_rules": list(decision.lta_rules),
+            "added": one_line(strip_wiki_markup(scored.diff.added), 900),
+            "removed": one_line(strip_wiki_markup(scored.diff.removed), 900),
+            "added_chars": scored.diff.added_chars,
+            "removed_chars": scored.diff.removed_chars,
             "diff_url": (
                 f"https://zh.wikipedia.org/w/index.php?diff={scored.edit.revid}"
                 f"&oldid={scored.edit.parentid}"

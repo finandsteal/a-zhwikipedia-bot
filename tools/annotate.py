@@ -28,11 +28,56 @@ STATIC = ROOT / "annotator"
 
 
 class AnnotationApp:
-    def __init__(self, items: list[dict], store: AnnotationStore):
-        self.items = items
+    def __init__(
+        self,
+        items: list[dict],
+        store: AnnotationStore,
+        *,
+        source: str | Path | None = None,
+        limit: int = 0,
+        shuffle: bool = False,
+        seed: int = 20261114,
+    ):
+        self.source = Path(source) if source else None
+        self.limit = int(limit or 0)
+        self.shuffle = bool(shuffle)
+        self.seed = int(seed)
+        self._set_items(items)
         self.store = store
-        self.by_revid = {int(item["revid"]): item for item in items}
         self.annotations = store.labels()
+        self._signature = self._source_signature()
+
+    def _set_items(self, items: list[dict]) -> None:
+        self.items = items
+        self.by_revid = {int(item["revid"]): item for item in items}
+
+    def _source_signature(self):
+        if self.source is None:
+            return None
+        try:
+            stat = self.source.stat()
+            return (stat.st_mtime_ns, stat.st_size)
+        except OSError:
+            return None
+
+    def reload_if_changed(self) -> None:
+        """Pick up newly appended daemon review items without restarting."""
+        if self.source is None:
+            return
+        signature = self._source_signature()
+        if signature == self._signature:
+            return
+        try:
+            items = load_queue(
+                self.source,
+                limit=self.limit,
+                shuffle=self.shuffle,
+                seed=self.seed,
+            )
+        except OSError:
+            items = []
+        self._set_items(items)
+        self._signature = signature
 
     def filtered(self, kind: str, query: str) -> list[dict]:
         q = (query or "").strip().casefold()
@@ -143,6 +188,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not self._require_auth():
             return
+        self.app.reload_if_changed()
         if path in {"/", "/index.html"}:
             self._static("index.html")
             return
@@ -198,6 +244,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._require_auth():
             return
+        self.app.reload_if_changed()
         parsed = urlparse(self.path)
         if parsed.path != "/api/label":
             self._error(404, "not found")
@@ -273,9 +320,14 @@ def main() -> int:
         store.close()
         return 0
     if not items:
-        print(f"no items in {args.data}")
-        return 1
-    app = AnnotationApp(items, store)
+        print(f"no items yet in {args.data}; waiting for new items")
+    app = AnnotationApp(
+        items,
+        store,
+        source=args.data,
+        limit=args.limit,
+        shuffle=args.shuffle,
+    )
     Handler.app = app
     Handler.auth = (args.auth_user, args.auth_password) if args.auth_password else None
     if args.host not in {"127.0.0.1", "localhost"} and not args.auth_password:

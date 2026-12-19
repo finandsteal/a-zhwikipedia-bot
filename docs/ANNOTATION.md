@@ -14,8 +14,8 @@ python -m tools.annotate --data data/dataset.jsonl --port 8765
 建議先用小一點的佇列：
 
 ```bash
-# 69 筆 live shadow 產生的候選（已含 diff 文字與分數）
-python -m tools.annotate --data data/annotation_queue.jsonl --port 8765
+# live review queue（daemon 持續寫入；新的記錄會含 diff 文字與分數）
+python -m tools.annotate --data reports/review_queue.jsonl --port 8765
 ```
 
 或只取前 200 筆、隨機排序：
@@ -48,7 +48,9 @@ python -m tools.annotate --data data/dataset.jsonl --limit 200 --shuffle
  "added_chars": 10, "removed_chars": 3, "source": "reverted"}
 ```
 
-`score` 可選；有分數時會顯示在標題旁。`data/dataset.jsonl`、`data/annotation_queue.jsonl`、`reports/bench_audit.jsonl` 都符合（audit 沒有 `added_chars` 也可以）。`reports/review_queue.jsonl` 只有連結與分數，沒有 diff 文字，較不適合直接拿來標註。
+`score` 可選；有分數時會顯示在標題旁。`data/dataset.jsonl`、`reports/review_queue.jsonl`、`reports/bench_audit.jsonl` 都符合（audit 沒有 `added_chars` 也可以）。新的 `reports/review_queue.jsonl` 記錄已含 `added` / `removed` / `comment` 等欄位；舊版本留下的記錄可能只有連結與分數。
+
+UI 會偵測檔案變更並自動重載新加入的 review 項目；若檔案尚不存在，會先以空佇列啟動，等 daemon 寫入後再載入。
 
 ## 標籤存哪裡
 

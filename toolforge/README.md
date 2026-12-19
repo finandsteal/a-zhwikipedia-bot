@@ -138,7 +138,7 @@ https://<tool>.toolforge.org/
 ```
 
 - Basic auth：`ANNOTATOR_USER` / `ANNOTATOR_PASSWORD`
-- 預設 queue：`data/annotation_queue.jsonl`
+- 預設 queue：`reports/review_queue.jsonl`（daemon 持續寫入，UI 會自動重載）
 - 標註存 `data/annotations.sqlite3`
 - 匯出：UI 右上角，或 `venv/bin/python -m tools.annotate --export data/human_labels.jsonl`
 

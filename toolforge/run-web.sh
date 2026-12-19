@@ -17,7 +17,7 @@ if [[ -z "${ANNOTATOR_PASSWORD:-}" ]]; then
 fi
 
 exec "$PYTHON_BIN" -m tools.annotate \
-  --data "${ANNOTATOR_DATA:-$PROJECT_DIR/data/annotation_queue.jsonl}" \
+  --data "${ANNOTATOR_DATA:-$PROJECT_DIR/reports/review_queue.jsonl}" \
   --db "${ANNOTATOR_DB:-$PROJECT_DIR/data/annotations.sqlite3}" \
   --host 0.0.0.0 \
   --port "${PORT:-8080}"

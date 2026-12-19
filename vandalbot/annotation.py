@@ -109,6 +109,8 @@ def load_queue(
 ) -> list[dict]:
     source = Path(path)
     items: list[dict] = []
+    if not source.is_file():
+        return items
     with source.open("r", encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
