@@ -157,7 +157,7 @@ kind = "ensemble"
 ensemble_dir = "artifacts/ensemble"
 ```
 
-### 每週誤判回饋重訓
+### 每月誤判回饋重訓
 
 `config/config.toml` 的 `[feedback]` 控制：
 
@@ -167,8 +167,10 @@ ensemble_dir = "artifacts/ensemble"
 - `allowed_groups`：只有這些群組的使用者加上的標記才算數（預設 `extendedconfirmed`、`sysop`）
 - `label_weight`：回饋標籤在訓練中的權重
 - `target_precision`：新 ensemble 必須達到的 precision（預設 0.995）
+- `archive_dir` / `rejected_archive_dir`：通過與未通過月份檢查的封存目錄
+- `month_min_improvement`：單一月份增加了多少 validation AP 才納入訓練（預設 0.0005）
 - `min_improvement`：validation AP 至少要提升多少才會晉升（預設 0.001）
-- `promotion_tolerance`：test precision/AP/recall 允許的波動，避免每週因雜訊亂換模型
+- `promotion_tolerance`：test precision/AP/recall 允許的波動，避免每月因雜訊亂換模型
 
 手動執行：
 
@@ -177,9 +179,15 @@ make feedback   # 只收集標記 → data/feedback_labels.jsonl
 make retrain    # 收標記 + 重訓 + 安全晉升
 ```
 
-Toolforge 的 `weekly-retrain` 排程 job 每週執行 `toolforge/run-retrain.sh`。結果會寫入
+Toolforge 的 `monthly-retrain` 排程 job 每月執行 `toolforge/run-retrain.sh`。結果會寫入
 `reports/retrain.json` 與 `reports/retrain_history.jsonl`；只有通過門檻才會替換
 `artifacts/ensemble/`，並由 daemon 熱載入。
+
+月份封存：`monthly_retrain.py` 依 `tagged_at` 分月，對每個月份訓練一個 probe 模型（單一 seed，
+只在 validation 上比較 AP，test 不參與月份選擇）。逐步接受能讓 validation AP 至少提升
+`month_min_improvement` 的月份；接受的月份寫入 `data/feedback/YYYY-MM.jsonl`，其餘寫入
+`data/feedback_rejected/YYYY-MM.jsonl`，並在 `data/feedback/status.json` 記錄每個月的決定。
+最終 6 成員 ensemble 只使用 base dataset + 被接受的月份。
 
 `vandalbot/update_check.py` 的規則是：新模型 validation AP 必須比現行模型高至少
 `min_improvement`，test precision 必須 ≥ `target_precision`，且 test precision/AP/recall

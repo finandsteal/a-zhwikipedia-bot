@@ -171,7 +171,7 @@ tools/
   apply_annotations.py 把人工標籤套回訓練資料
   collect_feedback.py 從討論頁收集 extendedconfirmed 的誤判標記
   build_ensemble.py 建置多模型 ensemble
-  weekly_retrain.py 每週回饋重訓與安全晉升
+  monthly_retrain.py 每月回饋重訓、月份品質篩選與安全晉升
   build_tempnew.py 建立「所有被回退的臨時/新帳號」實驗資料集
   compare_variants.py 比較 baseline 與 temp/new 變體
   stability.py     多時間切點、bootstrap、門檻掃描
@@ -219,14 +219,14 @@ bash toolforge/start.sh
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
-- `weekly-retrain`：每週依討論頁的誤判標記重新訓練 ensemble；通過安全門檻才替換模型
+- `monthly-retrain`：每月依討論頁的誤判標記重新訓練 ensemble；只使用改善模型的月份，通過安全門檻才替換模型
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
 
-## 每週誤判回饋重訓
+## 每月誤判回饋重訓
 
-`config/config.toml` 的 `[feedback]` 開啟後，Toolforge 的 `weekly-retrain` job 每週會從
+`config/config.toml` 的 `[feedback]` 開啟後，Toolforge 的 `monthly-retrain` job 每月會從
 `User talk:BSROrMaybeBot` 收集 extendedconfirmed（或 sysop）使用者對誤判回報加上的標記：
 
 - `{{User:BSROrMaybeBot/template:yes}}`：誤報確定 → 該修訂是善意編輯（label 0）
@@ -272,10 +272,15 @@ make feedback   # 只收集標籤 → data/feedback_labels.jsonl
 make retrain    # 收標籤 + 重訓 6 成員 ensemble + 安全晉升
 ```
 
-`weekly_retrain.py` 會把回饋併入 `data/dataset_retrain.jsonl`（既有修訂覆寫標籤、新修訂抓取 diff），
-重訓 6 個 ensemble 成員，再由 `vandalbot/update_check.py` 自動比較新舊模型：只有當
-validation AP 至少提升 `min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，
-且 test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才替換
+`monthly_retrain.py` 會按 `tagged_at` 把回饋分成月份，先用 probe 模型逐月檢查 validation AP 是否提升；
+只有 `delta ≥ month_min_improvement`（預設 0.0005）的月份才會被使用，改善的月份存到
+`data/feedback/`，沒有改善（含無法解析）的月份存到 `data/feedback_rejected/`，狀態寫到
+`data/feedback/status.json`。
+
+接著用 base dataset 加上被接受的月份重訓 6 個 ensemble 成員，再由
+`vandalbot/update_check.py` 自動比較新舊模型：只有當 validation AP 至少提升
+`min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，且
+test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才替換
 `artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
 也可手動比較兩份 metrics：
 

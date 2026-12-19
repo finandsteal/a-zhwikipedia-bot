@@ -23,10 +23,10 @@
   health-check-http: /healthz
   emails: onfailure
 
-- name: weekly-retrain
+- name: monthly-retrain
   image: python3.13
   command: /data/project/zhwiki-vandal-bot/toolforge/run-retrain.sh
-  schedule: "@weekly"
+  schedule: "@monthly"
   timeout: 3600
   mem: 2Gi
   cpu: 1

@@ -6,7 +6,7 @@
 
 - Toolforge tool account（例如 `zhwiki-vandal-bot`）
 - 專案放在 `/data/project/zhwiki-vandal-bot`
-- 三個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，Basic auth）、`weekly-retrain`（每週回饋重訓）
+- 三個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，Basic auth）、`monthly-retrain`（每月回饋重訓）
 - envvars：`ZWVB_BOT_NAME`、`ZWVB_OAUTH_TOKEN`、`ANNOTATOR_USER`、`ANNOTATOR_PASSWORD`
 
 ## 1. 上傳程式
@@ -107,11 +107,13 @@ toolforge jobs logs vandal-bot
 
 `annotator` 只在設定 `ANNOTATOR_PASSWORD` 才啟動，否則 `run-web.sh` 會直接失敗（刻意的 fail-closed）。
 
-`weekly-retrain` 每週（`@weekly`）執行 `toolforge/run-retrain.sh`，
+`monthly-retrain` 每月（`@monthly`）執行 `toolforge/run-retrain.sh`，
 會從 `User talk:BSROrMaybeBot` 收集 extendedconfirmed 使用者的
 `template:yes` / `template:no` 誤判標記，重訓 6 成員 ensemble，只在通過
 validation AP 提升與不退步檢查時替換 `artifacts/ensemble/`；daemon 會自動熱載入。
 設定在 `config/config.toml` 的 `[feedback]`。
+月份資料按 `tagged_at` 分組，只有讓 probe 模型 validation AP 提升的月份才會進入
+`data/feedback/` 並用於訓練；未提升的月份會放到 `data/feedback_rejected/`。
 
 切換 trial mode（會修改 `config/config.toml` 並重啟 `vandal-bot`）：
 
@@ -120,7 +122,7 @@ bash toolforge/trial-mode.sh off   # 關閉 trial_mode，開始對一般條目�
 bash toolforge/trial-mode.sh on    # 恢復 trial_mode（只動 canary 頁面）
 ```
 
-啟動／停止所有 jobs（`vandal-bot`、`annotator`、`weekly-retrain`）：
+啟動／停止所有 jobs（`vandal-bot`、`annotator`、`monthly-retrain`）：
 
 ```bash
 bash toolforge/start.sh   # 依 jobs.yaml 建立/更新 jobs，並列出狀態

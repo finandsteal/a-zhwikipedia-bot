@@ -1,14 +1,13 @@
-"""Weekly feedback-driven retraining and guarded model promotion.
-
-Intended to run from a weekly Toolforge job:
+"""Monthly feedback-driven retraining with per-month quality gating.
 
 1. collect misclassification labels from the bot's talk page;
-2. merge them into a fresh training dataset;
-3. retrain every ensemble member and rebuild the ensemble;
-4. promote the new ensemble only if it is ready and does not regress.
-
-The running daemon watches ``artifacts/ensemble/manifest.json`` and reloads it
-without a job restart.
+2. resolve them to complete training rows;
+3. evaluate each calendar month with a probe model, keeping only months that
+   improve validation AP;
+4. archive accepted months under ``data/feedback/`` and rejected months under
+   ``data/feedback_rejected/``;
+5. retrain the 6-member ensemble on the base dataset plus accepted months;
+6. promote only if the strict update check passes.
 """
 
 from __future__ import annotations
@@ -16,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -43,6 +43,9 @@ MEMBER_SPECS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("min4", ("--seed", "20261114", "--min-count", "4")),
     ("lr", ("--seed", "20261114", "--lr", "0.002")),
 )
+
+PROBE_SEED = 20261114
+MONTH_FILE_RE = re.compile(r"^\d{4}-\d{2}\.jsonl$")
 
 
 def _load_jsonl(path: Path) -> list[dict]:
@@ -93,19 +96,45 @@ def _label_value(label: str) -> int | None:
     return None
 
 
-def build_retrain_dataset(
+def _month_of(record: dict) -> str:
+    text = str(record.get("tagged_at", ""))
+    month = text[:7]
+    if (
+        len(month) == 7
+        and month[4] == "-"
+        and month[:4].isdigit()
+        and month[5:].isdigit()
+    ):
+        return month
+    return ""
+
+
+def group_labels_by_month(labels: list[dict]) -> dict[str, list[dict]]:
+    groups: dict[str, list[dict]] = {}
+    for record in labels:
+        month = _month_of(record)
+        if not month:
+            continue
+        groups.setdefault(month, []).append(record)
+    return groups
+
+
+def resolve_feedback(
     config,
     labels: list[dict],
     client: MediaWikiClient,
-) -> tuple[Path, dict]:
+) -> tuple[list[dict], dict[int, dict], dict[int, str], dict]:
+    """Resolve raw label records to complete dataset rows, once per run."""
     feedback = config.feedback
     bot_name = os.environ.get("ZWVB_BOT_NAME", "BSROrMaybeBot").casefold()
-    base_path = config.resolve(feedback.retrain_base_dataset)
-    out_path = config.resolve(feedback.retrain_dataset)
-    rows = _load_jsonl(base_path)
-    index = {int(row["revid"]): idx for idx, row in enumerate(rows)}
+    base_rows = _load_jsonl(config.resolve(feedback.retrain_base_dataset))
+    index = {
+        int(row["revid"]): idx
+        for idx, row in enumerate(base_rows)
+        if row.get("revid") is not None
+    }
     stats = {
-        "base_rows": len(rows),
+        "base_rows": len(base_rows),
         "labels": len(labels),
         "applied": 0,
         "skipped": 0,
@@ -113,10 +142,16 @@ def build_retrain_dataset(
         "missing": 0,
     }
 
-    raw_ids = [int(record["revid"]) for record in labels]
-    infos = client.get_revisions(raw_ids, content=False)
+    raw_ids = [
+        int(record["revid"])
+        for record in labels
+        if record.get("revid") is not None
+    ]
+    infos = client.get_revisions(raw_ids, content=False) if raw_ids else {}
     target_by_raw: dict[int, int] = {}
     for record in labels:
+        if record.get("revid") is None:
+            continue
         revid = int(record["revid"])
         info = infos.get(revid)
         if not info:
@@ -127,6 +162,7 @@ def build_retrain_dataset(
             if parentid:
                 target = parentid
         target_by_raw[revid] = target
+
     missing_targets = sorted(
         {target for target in target_by_raw.values() if target not in infos}
     )
@@ -135,6 +171,8 @@ def build_retrain_dataset(
 
     resolved: dict[int, tuple[str, dict]] = {}
     for record in labels:
+        if record.get("revid") is None:
+            continue
         value = _label_value(str(record.get("label", "")))
         if value is None:
             stats["skipped"] += 1
@@ -159,27 +197,19 @@ def build_retrain_dataset(
         ):
             resolved[target] = (str(record["label"]), record)
 
-    missing: list[tuple[int, int, str, dict]] = []
-    for target, (label, record) in sorted(resolved.items()):
+    candidates: list[Candidate] = []
+    for target, (label, _record) in sorted(resolved.items()):
+        if target in index:
+            continue
+        info = infos.get(target)
+        if not info:
+            continue
         value = _label_value(label)
         if value is None:
             continue
-        source = f"human:feedback_{label}"
-        if target in index:
-            row = dict(rows[index[target]])
-            row["label"] = value
-            row["weight"] = feedback.label_weight
-            row["source"] = source
-            rows[index[target]] = row
-        else:
-            info = infos[target]
-            missing.append((target, value, source, info))
-        stats["applied"] += 1
-
-    candidates: list[Candidate] = []
-    for target, value, source, info in missing:
         parentid = int(info.get("parentid", 0) or 0)
         user = str(info.get("user", ""))
+        source = f"human:feedback_{label}"
         edit = Edit(
             revid=target,
             parentid=parentid,
@@ -210,19 +240,188 @@ def build_retrain_dataset(
             )
         )
 
+    fetched_rows: dict[int, dict] = {}
     if candidates:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp) / "feedback_rows.jsonl"
             counts = fetch_and_write(
                 client, candidates, out_path=tmp_path, workers=3
             )
-            rows.extend(_load_jsonl(tmp_path))
+            for row in _load_jsonl(tmp_path):
+                if row.get("revid") is not None:
+                    fetched_rows[int(row["revid"])] = row
             stats["new_rows"] = counts.get("written", 0)
             stats["missing"] += counts.get("missing", 0) + counts.get("empty", 0)
 
-    _write_jsonl(out_path, rows)
-    stats["retrain_rows"] = len(rows)
-    return out_path, stats
+    rows_by_target: dict[int, dict] = {}
+    month_by_target: dict[int, str] = {}
+    for target, (label, record) in sorted(resolved.items()):
+        value = _label_value(label)
+        if value is None:
+            continue
+        source = f"human:feedback_{label}"
+        if target in index:
+            row = dict(base_rows[index[target]])
+            row["label"] = value
+            row["weight"] = feedback.label_weight
+            row["source"] = source
+        else:
+            fetched = fetched_rows.get(target)
+            if fetched is None:
+                stats["missing"] += 1
+                continue
+            row = dict(fetched)
+            row["label"] = value
+            row["weight"] = feedback.label_weight
+            row["source"] = source
+        rows_by_target[target] = row
+        month_by_target[target] = _month_of(record)
+    stats["applied"] = len(rows_by_target)
+    return base_rows, rows_by_target, month_by_target, stats
+
+
+def rows_for_months(
+    base_rows: list[dict],
+    rows_by_target: dict[int, dict],
+    month_by_target: dict[int, str],
+    months: set[str],
+) -> list[dict]:
+    rows = [dict(row) for row in base_rows]
+    index = {
+        int(row["revid"]): idx
+        for idx, row in enumerate(rows)
+        if row.get("revid") is not None
+    }
+    for target in sorted(
+        target for target, month in month_by_target.items() if month in months
+    ):
+        row = dict(rows_by_target[target])
+        if target in index:
+            rows[index[target]] = row
+        else:
+            index[target] = len(rows)
+            rows.append(row)
+    return rows
+
+
+def select_months(
+    months: list[str],
+    probe,
+    min_improvement: float,
+) -> tuple[list[str], dict[str, dict], float]:
+    """Greedily accept months that improve the probe's validation AP."""
+    baseline = probe(set())
+    accepted: list[str] = []
+    results: dict[str, dict] = {}
+    reference = baseline
+    for month in sorted(months):
+        candidate_ap = probe(set(accepted) | {month})
+        delta = candidate_ap - reference
+        keep = delta >= min_improvement
+        if keep:
+            accepted.append(month)
+            reference = candidate_ap
+        results[month] = {
+            "accepted": keep,
+            "probe_val_ap": candidate_ap,
+            "delta": delta,
+        }
+    return accepted, results, baseline
+
+
+def _train_probe(
+    project_root: Path,
+    dataset_path: Path,
+    out_dir: Path,
+    test_after: str,
+) -> float:
+    command = [
+        sys.executable,
+        "-m",
+        "tools.train",
+        "--data",
+        str(dataset_path),
+        "--out",
+        str(out_dir),
+        "--test-after",
+        test_after,
+        "--seed",
+        str(PROBE_SEED),
+        "--quiet",
+    ]
+    result = subprocess.run(
+        command,
+        cwd=str(project_root),
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        print(result.stdout)
+        print(result.stderr, file=sys.stderr)
+        raise RuntimeError(f"month probe failed for {dataset_path}")
+    metrics = json.loads(
+        (out_dir / "metrics.json").read_text(encoding="utf-8")
+    )
+    return float(metrics["val"]["average_precision"])
+
+
+def evaluate_months(
+    project_root: Path,
+    base_rows: list[dict],
+    rows_by_target: dict[int, dict],
+    month_by_target: dict[int, str],
+    months: list[str],
+    test_after: str,
+    min_improvement: float,
+) -> tuple[list[str], dict[str, dict], float]:
+    with tempfile.TemporaryDirectory() as tmp:
+        tmpdir = Path(tmp)
+
+        def probe(selected: set[str]) -> float:
+            label = "_".join(sorted(selected)) if selected else "baseline"
+            dataset = tmpdir / f"{label}.jsonl"
+            out = tmpdir / f"{label}_out"
+            _write_jsonl(
+                dataset,
+                rows_for_months(base_rows, rows_by_target, month_by_target, selected),
+            )
+            return _train_probe(project_root, dataset, out, test_after)
+
+        return select_months(months, probe, min_improvement)
+
+
+def _archive_months(
+    archive_dir: Path,
+    rejected_dir: Path,
+    month_labels: dict[str, list[dict]],
+    accepted_months: set[str],
+    evaluation: dict[str, dict],
+) -> None:
+    for directory in (archive_dir, rejected_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+        for path in directory.iterdir():
+            if path.is_file() and MONTH_FILE_RE.match(path.name):
+                path.unlink()
+    for month, records in sorted(month_labels.items()):
+        target = archive_dir if month in accepted_months else rejected_dir
+        ordered = sorted(
+            records,
+            key=lambda record: int(record.get("revid", 0) or 0),
+        )
+        write_feedback_labels(target / f"{month}.jsonl", ordered)
+    status = {
+        "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "months": {
+            month: {
+                **evaluation.get(month, {}),
+                "labels": len(records),
+            }
+            for month, records in sorted(month_labels.items())
+        },
+    }
+    (archive_dir / "status.json").write_text(
+        json.dumps(status, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
 
 
 def _relative(path: Path, root: Path) -> str:
@@ -253,7 +452,7 @@ def _train_members(
             "--quiet",
             *extra,
         ]
-        print(f"training member {name}: {' '.join(command[2:])}", flush=True)
+        print(f"training member {name}", flush=True)
         subprocess.run(command, check=True, cwd=str(project_root))
 
 
@@ -309,10 +508,7 @@ def _promote(staging: Path, final: Path, project_root: Path) -> None:
         raise
 
 
-def _write_report(
-    report_dir: Path,
-    payload: dict,
-) -> None:
+def _write_report(report_dir: Path, payload: dict) -> None:
     report_dir.mkdir(parents=True, exist_ok=True)
     (report_dir / "retrain.json").write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -338,10 +534,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     project_root = config.project_root
     os.chdir(project_root)
+    report_dir = config.resolve(config.report.dir)
 
     client = MediaWikiClient(config.wiki, AuthConfig(mode="none"), allow_writes=False)
-    labels_path = Path(args.labels_file) if args.labels_file else config.resolve(
-        feedback.labels_file
+    labels_path = (
+        Path(args.labels_file)
+        if args.labels_file
+        else config.resolve(feedback.labels_file)
     )
     existing_labels = load_feedback_labels(labels_path) if labels_path.is_file() else []
     if args.labels_file:
@@ -352,10 +551,85 @@ def main(argv: list[str] | None = None) -> int:
         write_feedback_labels(labels_path, labels)
     print(f"feedback labels: {len(labels)}", flush=True)
     if len(labels) < feedback.min_feedback_labels:
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "labels": len(labels),
+            "promoted": False,
+            "reason": "not_enough_feedback_labels",
+            "months": {},
+            "accepted_months": [],
+            "rejected_months": [],
+        }
+        _write_report(report_dir, payload)
         print("not enough feedback labels; leaving the model unchanged")
         return 0
 
-    dataset_path, dataset_stats = build_retrain_dataset(config, labels, client)
+    base_rows, rows_by_target, month_by_target, dataset_stats = resolve_feedback(
+        config, labels, client
+    )
+    print(f"resolved feedback: {dataset_stats}", flush=True)
+    month_labels = group_labels_by_month(labels)
+    all_months = sorted(month_labels)
+    resolved_months = sorted({month for month in month_by_target.values() if month})
+    accepted_list, evaluation, baseline_probe = evaluate_months(
+        project_root,
+        base_rows,
+        rows_by_target,
+        month_by_target,
+        resolved_months,
+        feedback.test_after,
+        feedback.month_min_improvement,
+    )
+    accepted_months = set(accepted_list) & set(all_months)
+    for month in all_months:
+        if month not in evaluation:
+            evaluation[month] = {
+                "accepted": False,
+                "probe_val_ap": None,
+                "delta": None,
+                "reason": "no_resolved_rows",
+            }
+
+    _archive_months(
+        config.resolve(feedback.archive_dir),
+        config.resolve(feedback.rejected_archive_dir),
+        month_labels,
+        accepted_months,
+        evaluation,
+    )
+    print(
+        f"months accepted={sorted(accepted_months)} "
+        f"rejected={sorted(set(all_months) - accepted_months)}",
+        flush=True,
+    )
+
+    if not accepted_months:
+        payload = {
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "labels": len(labels),
+            "dataset": dataset_stats,
+            "baseline_probe_val_ap": baseline_probe,
+            "months": evaluation,
+            "accepted_months": [],
+            "rejected_months": all_months,
+            "promoted": False,
+            "reason": "no_accepted_months",
+        }
+        _write_report(report_dir, payload)
+        print("no month improved the probe model; leaving the model unchanged")
+        return 0
+
+    final_rows = rows_for_months(
+        base_rows, rows_by_target, month_by_target, accepted_months
+    )
+    dataset_path = config.resolve(feedback.retrain_dataset)
+    _write_jsonl(dataset_path, final_rows)
+    dataset_stats["retrain_rows"] = len(final_rows)
+    dataset_stats["accepted_targets"] = sum(
+        1
+        for target in month_by_target
+        if month_by_target[target] in accepted_months
+    )
     print(f"retraining dataset: {dataset_stats}", flush=True)
 
     staging = config.resolve(feedback.staging_dir)
@@ -377,9 +651,7 @@ def main(argv: list[str] | None = None) -> int:
             str(feedback.target_precision),
         ]
     )
-    candidate = json.loads(
-        (staging / "metrics.json").read_text(encoding="utf-8")
-    )
+    candidate = json.loads((staging / "metrics.json").read_text(encoding="utf-8"))
     final = config.resolve(config.model.ensemble_dir)
     current_path = final / "metrics.json"
     current = (
@@ -409,13 +681,17 @@ def main(argv: list[str] | None = None) -> int:
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "labels": len(labels),
         "dataset": dataset_stats,
+        "baseline_probe_val_ap": baseline_probe,
+        "months": evaluation,
+        "accepted_months": sorted(accepted_months),
+        "rejected_months": sorted(set(all_months) - accepted_months),
         "promoted": promoted,
         "reason": reason,
         "candidate": candidate,
         "current": current,
         "staging": _relative(staging, project_root),
     }
-    _write_report(config.resolve(config.report.dir), payload)
+    _write_report(report_dir, payload)
     print(
         f"retrain done: promoted={promoted} reason={reason} "
         f"test_AP={candidate.get('test', {}).get('average_precision', 0):.4f} "

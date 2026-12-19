@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Stop the bot, annotator and weekly retraining jobs.
+# Stop the bot, annotator and monthly retraining jobs.
 set -euo pipefail
 
 if ! command -v toolforge >/dev/null 2>&1; then
@@ -7,7 +7,7 @@ if ! command -v toolforge >/dev/null 2>&1; then
   exit 1
 fi
 
-JOBS=(vandal-bot annotator weekly-retrain)
+JOBS=(vandal-bot annotator monthly-retrain weekly-retrain)
 for job in "${JOBS[@]}"; do
   if toolforge jobs show "$job" >/dev/null 2>&1; then
     toolforge jobs delete "$job"

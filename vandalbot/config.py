@@ -180,12 +180,15 @@ class FeedbackConfig:
     max_history_revisions: int = 500
     include_archives: bool = True
     labels_file: str = "data/feedback_labels.jsonl"
+    archive_dir: str = "data/feedback"
+    rejected_archive_dir: str = "data/feedback_rejected"
     retrain_base_dataset: str = "data/dataset.jsonl"
     retrain_dataset: str = "data/dataset_retrain.jsonl"
     staging_dir: str = "artifacts/.ensemble_staging"
     target_precision: float = 0.995
     test_after: str = "2026-11-05T00:00:00Z"
     min_feedback_labels: int = 1
+    month_min_improvement: float = 0.0005
     min_improvement: float = 0.001
     promotion_tolerance: float = 0.002
 
@@ -263,6 +266,8 @@ class Config:
             raise ConfigError("feedback.target_precision must be in (0, 1]")
         if self.feedback.min_feedback_labels < 0:
             raise ConfigError("feedback.min_feedback_labels must be >= 0")
+        if self.feedback.month_min_improvement < 0:
+            raise ConfigError("feedback.month_min_improvement must be >= 0")
         if self.feedback.min_improvement < 0:
             raise ConfigError("feedback.min_improvement must be >= 0")
         if self.feedback.promotion_tolerance < 0:

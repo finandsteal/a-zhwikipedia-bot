@@ -38,4 +38,4 @@ feedback:
 	$(PYTHON) -m tools.collect_feedback --config config/config.toml
 
 retrain:
-	$(PYTHON) -m tools.weekly_retrain --config config/config.toml
+	$(PYTHON) -m tools.monthly_retrain --config config/config.toml

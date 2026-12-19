@@ -24,4 +24,11 @@ sed -E \
   toolforge/jobs.yaml > "$tmp"
 
 toolforge jobs load "$tmp"
+
+# Remove the old weekly job name after the monthly migration.
+if toolforge jobs show weekly-retrain >/dev/null 2>&1; then
+  toolforge jobs delete weekly-retrain
+  echo "removed legacy job: weekly-retrain"
+fi
+
 toolforge jobs list
