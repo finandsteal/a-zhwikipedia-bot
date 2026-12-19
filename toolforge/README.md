@@ -120,6 +120,15 @@ bash toolforge/trial-mode.sh off   # 關閉 trial_mode，開始對一般條目�
 bash toolforge/trial-mode.sh on    # 恢復 trial_mode（只動 canary 頁面）
 ```
 
+啟動／停止所有 jobs（`vandal-bot`、`annotator`、`weekly-retrain`）：
+
+```bash
+bash toolforge/start.sh   # 依 jobs.yaml 建立/更新 jobs，並列出狀態
+bash toolforge/end.sh     # 刪除三個 jobs（也會移除 annotator 的公開網址）
+```
+
+`end.sh` 是刪除 job 而非暫停；之後用 `start.sh` 會依 `jobs.yaml` 重新建立。
+
 ## 7. 標註 UI
 
 ```

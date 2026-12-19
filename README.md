@@ -220,6 +220,7 @@ toolforge jobs load toolforge/jobs.yaml
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
 - `weekly-retrain`：每週依討論頁的誤判標記重新訓練 ensemble；通過安全門檻才替換模型
+- 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
 
