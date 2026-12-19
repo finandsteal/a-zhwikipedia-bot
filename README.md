@@ -214,7 +214,7 @@ toolforge envvars create ZWVB_BOT_NAME
 toolforge envvars create ZWVB_OAUTH_TOKEN
 toolforge envvars create ANNOTATOR_USER
 toolforge envvars create ANNOTATOR_PASSWORD
-toolforge jobs load toolforge/jobs.yaml
+bash toolforge/start.sh
 ```
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）

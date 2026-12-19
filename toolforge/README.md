@@ -98,7 +98,7 @@ venv/bin/python -m vandalbot.daemon --config config/config.toml --once 5
 ## 6. 載入 jobs
 
 ```bash
-toolforge jobs load toolforge/jobs.yaml
+bash toolforge/start.sh
 toolforge jobs list
 toolforge jobs logs vandal-bot
 ```
