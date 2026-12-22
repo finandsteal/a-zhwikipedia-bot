@@ -28,6 +28,7 @@ sections:
 gbdt:
 	$(GBDT_PYTHON) -m tools.train_gbdt --data data/sections.jsonl --out artifacts_gbdt --test-after 2026-11-05T00:00:00Z
 
+# Rebuild the production-distribution ensemble from the custom splits.
 ensemble:
 	$(PYTHON) -m tools.build_ensemble \
 		--train-data data/splits_prod_big/train.jsonl \

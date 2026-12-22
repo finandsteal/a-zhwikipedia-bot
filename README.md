@@ -193,7 +193,7 @@ zh.wikipedia 的 Automoderator 目前啟用 Wikimedia 的 **Revert Risk 多語�
 
 ### 重訓前的歷史
 
-- 舊 6 成員 ensemble 在原本的 base holdout 上 AP 0.9515 vs AutoModerator 0.6891，但在 2026-12-18–20 的 live shadow 上 AP 約 0.10 vs 0.30；這暴露了 base 資料與實際候選流的負樣本分佈差異（舊 base holdout 負樣本約 87% 是 established users，live 候選流負樣本約 64% 是臨時帳號），也促成這次 production-distribution 重訓。
+- 舊 6 成員 ensemble 在原本的 base holdout 上 AP 0.9515 vs AutoModerator 0.6891，但在 2026-12-18–20 的 live shadow 上 AP 約 0.10 vs 0.30；這暴露了 base 資料與實際候選流的負樣本分佈差異（舊 base holdout 負樣本約 87% 不是臨時帳號，live 候選流負樣本約 64% 是臨時帳號），也促成這次 production-distribution 重訓。
 - 舊的詳細結果與門檻表保留在下方「重訓前的 Automoderator 比較（歷史）」，原始輸出在 `artifacts/automoderator_comparison.json` 與 `artifacts/live_shadow_ab.json`。
 
 ## 重訓前的 Automoderator 比較（歷史）
