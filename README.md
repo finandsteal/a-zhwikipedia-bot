@@ -143,6 +143,10 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 ## 與 Automoderator 的比較
 
+> **重要更新（2026-12-22）：** 下面的離線 holdout 比較**不能直接推論線上表現**。實時 shadow 測試顯示，部署後的候選流多為非受信任的新手/臨時帳號，模型的 live precision 明顯下降；請以本節後半的「實時 shadow 測試」為準。
+
+### 離線 holdout 比較
+
 中文維基百科的 Automoderator 目前啟用 Wikimedia 的 **Revert Risk 多語言模型**（`MediaWiki:AutoModeratorMultilingualConfig.json`：`EnableMultilingual = true`、`EnableLanguageAgnostic = false`、門檻 `0.995`；舊的語言無關設定 `MediaWiki:AutoModeratorConfig.json` 另保留 `very-cautious` = `0.99` 的門檻供參考）。本專案用同一批時間切分測試資料，直接比較兩邊的**評分模型**：
 
 - 測試集：`test_after = 2026-11-05T00:00:00Z`，共 1,125 筆主命名空間編輯。
@@ -169,6 +173,34 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 | 語言無關模型 | 0.99285 | 1.0000 | 0.0025 |
 
 > 這是離線評分比較，不是線上 A/B 測試。標籤來自本專案資料集（VIP、`mw-reverted`、隨機負樣本），本身有噪音與選擇偏差；Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有更多安全閘門，兩邊的實際部署行為仍會不同。重現方式：`python -m tools.compare_automoderator --config config/config.toml`；結果輸出在 `artifacts/automoderator_comparison.json`，Lift Wing 分數則快取在 `data/automoderator_scores.json`。
+
+### 實時 shadow 測試（2026-12-22）
+
+真正的線上 A/B（把真人編輯隨機分配給 Automoderator 與本專案、實際回退其中一邊）需要修改 Automoderator 設定並取得社群同意；本工具帳號不能也不應自行做。因此這次做的是 **live shadow A/B**：不改動任何維基編輯，只用機器人自 2026-12-18 14:21 UTC 起在 `data/state.sqlite3` 實際評分過的 3,348 筆候選編輯，比較本專案分數與 Automoderator 目前啟用的 multilingual Revert Risk（v4，門檻 0.995）。
+
+取樣與標籤：候選編輯需至少 2 天前（讓回退有時間出現），且讀得到修訂與 Lift Wing 分數；標籤採用 `mw-reverted` tag，或後續由其他使用者對該修訂做的 `mw-manual-revert` / `mw-undo` / `mw-rollback`，只有自己回退的 9 筆排除。最後樣本 1,384 筆（122 正、1,262 負）。這是機器人評分過的候選流，不是全站主命名空間的隨機抽樣。
+
+| 指標 | 本專案 ensemble | Automoderator / Revert Risk 多語言 |
+|---|---:|---:|
+| live AP | 0.1013 | **0.3017** |
+| live ROC-AUC | 0.5524 | **0.7416** |
+| 實際門檻 | 0.84283 | 0.995 |
+| precision @ 門檻 | 0.1029 | 0.0000（0 TP、0 FP） |
+| recall @ 門檻 | **0.7787** | 0.0000 |
+| TP / FP / FN / TN | 95 / 828 / 27 / 434 | 0 / 0 / 122 / 1,262 |
+
+（Automoderator 在 0.995 門檻對這批樣本沒有做任何回退，所以 precision 無法定義，表中記為 0。若把它的門檻降到 0.95，同批 live 樣本的 precision 是 1.000、recall 0.041；本專案在 0.95 時 precision 0.103、recall 0.615。）
+
+這個結果和離線 holdout 相反，主因是**分佈轉移**：離線測試集的負樣本只有 95/710（13%）是臨時帳號，但機器人實際的候選流已排除 trusted groups，live 樣本的負樣本有 806/1,262（64%）是臨時帳號。模型在舊 holdout 上學到的分數分佈不能直接套到這個候選流；在候選流上，它會把大量善意的新手/臨時帳號編輯評成高分。因此較早的「本專案優於 Automoderator」只成立在該離線資料集上，**不是** production 結論。
+
+下一步應該是：
+
+1. 維持 `trial_mode=true`，在重新校正前不要開 trial mode off。
+2. 從實際候選流抽 hard negative（特別是高分但未回退的新手/臨時帳號編輯）加入訓練與 validation。
+3. 以候選流的 prevalence 重新校準 threshold，並建立 live shadow 指標持續監控 precision。
+4. 若要做真正的線上 A/B，先取得 BRFA/社群同意並與 Automoderator 的設定變更一起規劃。
+
+完整數據（含 threshold sweep、漏斗與標籤定義）在 `artifacts/live_shadow_ab.json`。
 
 ## 檔案結構
 
