@@ -39,3 +39,6 @@ feedback:
 
 retrain:
 	$(PYTHON) -m tools.monthly_retrain --config config/config.toml
+
+compare-automoderator:
+	$(PYTHON) -m tools.compare_automoderator --config config/config.toml

@@ -141,6 +141,35 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 > 另外用七位巡查員的 revert/rollback 歷史訓練：最近 60 天版本在巡查員 holdout 把 recall 由 0.602 提到 0.635，但 clean holdout 仍是 P 0.992 / R 0.627，低於 baseline 的 P 1.0 / R 0.648，`ready=false`；只適合當 review/ensemble 訊號。詳見 [巡查員歷史實驗](docs/PATROLLER_HISTORY.md)。
 <!-- METRICS:END -->
 
+## 與 Automoderator 的比較
+
+中文維基百科的 Automoderator 目前啟用 Wikimedia 的 **Revert Risk 多語言模型**（`MediaWiki:AutoModeratorMultilingualConfig.json`：`EnableMultilingual = true`、`EnableLanguageAgnostic = false`、門檻 `0.995`；舊的語言無關設定 `MediaWiki:AutoModeratorConfig.json` 另保留 `very-cautious` = `0.99` 的門檻供參考）。本專案用同一批時間切分測試資料，直接比較兩邊的**評分模型**：
+
+- 測試集：`test_after = 2026-11-05T00:00:00Z`，共 1,125 筆主命名空間編輯。
+- 可比較資料：Lift Wing 在 1,082 筆上同時回傳兩個 Revert Risk 模型的分數（406 正、676 負）；另有 43 筆因 parent revision 不存在而無法取得 Revert Risk 分數。以下數字都在這 1,082 筆交集上計算。
+- 本專案分數：目前部署的 6 成員 ensemble，實際門檻為 `0.84283`。
+
+| 排名指標 | 本專案 ensemble | Automoderator / Revert Risk 多語言 | Revert Risk 語言無關（備查） |
+|---|---:|---:|---:|
+| test AP | **0.9515** | 0.6891 | 0.6971 |
+| test ROC-AUC | **0.9560** | 0.7865 | 0.8207 |
+
+| 各自的實際門檻 | 門檻 | test precision | test recall |
+|---|---:|---:|---:|
+| 本專案 ensemble | 0.84283 | 1.0000 | **0.7192** |
+| Automoderator（多語言，zhwiki） | 0.995 | 1.0000 | 0.0025 |
+| 語言無關模型（備查） | 0.99 | 1.0000 | 0.0025 |
+
+即使將兩個模型都重新在 validation 上選到 precision ≥ 0.99（不要求最低 recall）：
+
+| 模型 | validation 選出的門檻 | test precision | test recall |
+|---|---:|---:|---:|
+| 本專案 ensemble | 0.78653 | 0.9901 | **0.7389** |
+| Automoderator 多語言 | 0.98623 | 1.0000 | 0.0074 |
+| 語言無關模型 | 0.99285 | 1.0000 | 0.0025 |
+
+> 這是離線評分比較，不是線上 A/B 測試。標籤來自本專案資料集（VIP、`mw-reverted`、隨機負樣本），本身有噪音與選擇偏差；Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有更多安全閘門，兩邊的實際部署行為仍會不同。重現方式：`python -m tools.compare_automoderator --config config/config.toml`；結果輸出在 `artifacts/automoderator_comparison.json`，Lift Wing 分數則快取在 `data/automoderator_scores.json`。
+
 ## 檔案結構
 
 ```
@@ -172,6 +201,7 @@ tools/
   collect_feedback.py 從討論頁收集 extendedconfirmed 的誤判標記
   build_ensemble.py 建置多模型 ensemble
   monthly_retrain.py 每月回饋重訓、月份品質篩選與安全晉升
+  compare_automoderator.py 與 Automoderator 的 Revert Risk 模型比較
   build_tempnew.py 建立「所有被回退的臨時/新帳號」實驗資料集
   compare_variants.py 比較 baseline 與 temp/new 變體
   stability.py     多時間切點、bootstrap、門檻掃描

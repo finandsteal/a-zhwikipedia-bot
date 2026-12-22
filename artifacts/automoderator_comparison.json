@@ -1,0 +1,106 @@
+{
+  "generated_at": "2026-12-22T02:37:47+00:00",
+  "test_after": "2026-11-05T00:00:00Z",
+  "test_rows": 1125,
+  "common_test_rows": 1082,
+  "common_test_positives": 406,
+  "common_test_negatives": 676,
+  "score_coverage_test": {
+    "revertrisk-multilingual": 1082,
+    "revertrisk-language-agnostic": 1089
+  },
+  "model_versions": {
+    "revertrisk-multilingual": "4",
+    "revertrisk-language-agnostic": "3"
+  },
+  "ranking": {
+    "ensemble": {
+      "average_precision": 0.951539492931414,
+      "roc_auc": 0.9559747281895823
+    },
+    "revertrisk-multilingual": {
+      "average_precision": 0.6890557063780232,
+      "roc_auc": 0.7865231585390736
+    },
+    "revertrisk-language-agnostic": {
+      "average_precision": 0.6971140742890463,
+      "roc_auc": 0.8207253621709855
+    }
+  },
+  "operating_points": {
+    "ensemble": {
+      "threshold": 0.8428279837257447,
+      "precision": 1.0,
+      "recall": 0.7192118226600985,
+      "tp": 292.0,
+      "fp": 0.0,
+      "fn": 114.0,
+      "tn": 676.0
+    },
+    "revertrisk-multilingual": {
+      "threshold": 0.995,
+      "precision": 1.0,
+      "recall": 0.0024630541871921183,
+      "tp": 1.0,
+      "fp": 0.0,
+      "fn": 405.0,
+      "tn": 676.0
+    },
+    "revertrisk-language-agnostic": {
+      "threshold": 0.99,
+      "precision": 1.0,
+      "recall": 0.0024630541871921183,
+      "tp": 1.0,
+      "fp": 0.0,
+      "fn": 405.0,
+      "tn": 676.0
+    }
+  },
+  "matched_precision": {
+    "ensemble": {
+      "validation_ready": true,
+      "threshold": 0.7865304915094483,
+      "precision": 0.9900990099009901,
+      "recall": 0.7389162561576355,
+      "tp": 300.0,
+      "fp": 3.0,
+      "fn": 106.0,
+      "tn": 673.0
+    },
+    "revertrisk-multilingual": {
+      "validation_ready": true,
+      "threshold": 0.9862316550171852,
+      "precision": 1.0,
+      "recall": 0.007389162561576354,
+      "tp": 3.0,
+      "fp": 0.0,
+      "fn": 403.0,
+      "tn": 676.0
+    },
+    "revertrisk-language-agnostic": {
+      "validation_ready": true,
+      "threshold": 0.9928519129753113,
+      "precision": 1.0,
+      "recall": 0.0024630541871921183,
+      "tp": 1.0,
+      "fp": 0.0,
+      "fn": 405.0,
+      "tn": 676.0
+    }
+  },
+  "models": {
+    "revertrisk-multilingual": {
+      "label": "Automoderator (multilingual, zhwiki)",
+      "configured_threshold": 0.995
+    },
+    "revertrisk-language-agnostic": {
+      "label": "Automoderator (language-agnostic, reference)",
+      "configured_threshold": 0.99
+    }
+  },
+  "notes": [
+    "Scores are compared on rows where every requested Revert Risk model returned a score.",
+    "Revisions whose parent revision is unavailable cannot be scored by Lift Wing.",
+    "Automoderator additionally skips new pages, bots and users with configured rights; the comparison isolates the scoring models."
+  ]
+}
