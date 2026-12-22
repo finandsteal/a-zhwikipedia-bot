@@ -352,8 +352,8 @@ class VandalBotDaemon:
                 self.store.mark_seen(edit.revid, action="skip", reasons=["no_content"])
                 continue
             old_text = ""
+            parent = revisions.get(edit.parentid) if edit.parentid else None
             if edit.parentid:
-                parent = revisions.get(edit.parentid)
                 if not parent or parent.get("content") is None:
                     stats.skipped += 1
                     self.store.mark_seen(
