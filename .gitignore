@@ -4,6 +4,7 @@ __pycache__/
 .venv/
 .venv-*/
 venv/
+.hf_models/
 
 # Generated datasets and runtime state
 data/*

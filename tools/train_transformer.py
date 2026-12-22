@@ -72,26 +72,42 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="hfl/rbt6")
     ap.add_argument("--data", default="data/dataset.jsonl")
+    ap.add_argument("--train-data", default="")
+    ap.add_argument("--val-data", default="")
+    ap.add_argument("--test-data", default="")
     ap.add_argument("--out", default="artifacts_transformer")
     ap.add_argument("--test-after", default="2026-11-05T00:00:00Z")
     ap.add_argument("--epochs", type=int, default=2)
     ap.add_argument("--batch-size", type=int, default=8)
+    ap.add_argument("--gradient-accumulation-steps", type=int, default=2)
     ap.add_argument("--max-length", type=int, default=256)
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--max-train", type=int, default=0)
     ap.add_argument("--freeze-layers", type=int, default=0)
+    ap.add_argument("--target-precision", type=float, default=0.99)
+    ap.add_argument("--min-recall", type=float, default=0.10)
+    ap.add_argument("--seed", type=int, default=20261222)
+    ap.add_argument("--cpu", action="store_true")
     args = ap.parse_args()
 
-    rows = [json.loads(l) for l in Path(args.data).read_text(encoding="utf-8").split("\n") if l]
-    for r in rows:
-        r["_ts"] = parse_timestamp(r["timestamp"])
-    hold = {int(r["revid"]) for r in rows if r.get("source") == "vip" and int(r["revid"]) % 5 == 0}
-    base = [r for r in rows if int(r["revid"]) not in hold]
-    cut = parse_timestamp(args.test_after)
-    test = [r for r in base if r["_ts"] >= cut]
-    pool = sorted([r for r in base if r["_ts"] < cut], key=lambda r: r["_ts"])
-    n_val = max(5, int(len(pool) * 0.15))
-    train, val = pool[:-n_val], pool[-n_val:]
+    custom = (args.train_data, args.val_data, args.test_data)
+    if any(custom) and not all(custom):
+        raise SystemExit("--train-data, --val-data and --test-data must be given together")
+    if all(custom):
+        train = [json.loads(l) for l in Path(args.train_data).read_text(encoding="utf-8").split("\n") if l]
+        val = [json.loads(l) for l in Path(args.val_data).read_text(encoding="utf-8").split("\n") if l]
+        test = [json.loads(l) for l in Path(args.test_data).read_text(encoding="utf-8").split("\n") if l]
+    else:
+        rows = [json.loads(l) for l in Path(args.data).read_text(encoding="utf-8").split("\n") if l]
+        for r in rows:
+            r["_ts"] = parse_timestamp(r["timestamp"])
+        hold = {int(r["revid"]) for r in rows if r.get("source") == "vip" and int(r["revid"]) % 5 == 0}
+        base = [r for r in rows if int(r["revid"]) not in hold]
+        cut = parse_timestamp(args.test_after)
+        test = [r for r in base if r["_ts"] >= cut]
+        pool = sorted([r for r in base if r["_ts"] < cut], key=lambda r: r["_ts"])
+        n_val = max(5, int(len(pool) * 0.15))
+        train, val = pool[:-n_val], pool[-n_val:]
     if args.max_train:
         train = train[: args.max_train]
     print(f"train={len(train)} val={len(val)} test={len(test)}")
@@ -122,11 +138,12 @@ def main() -> int:
         num_train_epochs=args.epochs,
         per_device_train_batch_size=args.batch_size,
         per_device_eval_batch_size=args.batch_size * 2,
-        gradient_accumulation_steps=2,
+        gradient_accumulation_steps=args.gradient_accumulation_steps,
         learning_rate=args.lr,
         warmup_steps=50,
         weight_decay=0.01,
         logging_steps=50,
+        seed=args.seed,
         eval_strategy="epoch",
         save_strategy="epoch",
         load_best_model_at_end=True,
@@ -134,7 +151,8 @@ def main() -> int:
         greater_is_better=True,
         save_total_limit=1,
         report_to=[],
-        use_cpu=True,
+        use_cpu=args.cpu or not torch.cuda.is_available(),
+        dataloader_pin_memory=not args.cpu and torch.cuda.is_available(),
         remove_unused_columns=False,
     )
     trainer = WeightedTrainer(
@@ -157,7 +175,9 @@ def main() -> int:
     val_logits, test_logits = logits(val_ds), logits(test_ds)
     cal = PlattCalibrator.fit(val_logits, y_val)
     p_val, p_test = cal.predict(val_logits), cal.predict(test_logits)
-    chosen = choose_threshold(y_val, p_val, 0.99, 0.10)
+    chosen = choose_threshold(
+        y_val, p_val, args.target_precision, args.min_recall
+    )
     auto = max(float(chosen["threshold"]) if chosen.get("ready") else 0.995, 0.85)
     cm = confusion(y_test, p_test, auto)
     ready = bool(chosen.get("ready") and cm["precision"] >= 0.99)

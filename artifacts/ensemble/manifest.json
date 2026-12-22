@@ -15,14 +15,6 @@
       "weight": 1.0
     },
     {
-      "path": "artifacts/ensemble/min4",
-      "weight": 1.0
-    },
-    {
-      "path": "artifacts/ensemble/lr",
-      "weight": 1.0
-    },
-    {
       "path": "artifacts/ensemble/seed3",
       "weight": 1.0
     }

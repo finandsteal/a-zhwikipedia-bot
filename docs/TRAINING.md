@@ -1,5 +1,7 @@
 # 訓練、評估與重訓
 
+> **2026-12-22 更新：** 本文主要描述最早的 base-distribution 流程（`data/dataset.jsonl`）。目前部署的模型已改用 production-distribution 資料重訓，新增工具：`tools/build_live_dataset.py`、`tools/build_production_dataset.py`、`tools/split_live_data.py`、`tools/split_production_data.py`。目前部署與比較結果見根目錄 `README.md` 的「目前模型表現」與「與 Automoderator 的比較」。
+
 ## 1. 資料來源
 
 ### 1.1 正樣本 A：VIP 存檔（高精度、量少）

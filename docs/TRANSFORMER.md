@@ -1,10 +1,12 @@
-# Transformer（實驗）
+# Transformer（CUDA 實驗；暫不部署）
 
 ## 狀態
 
 - 程式已接入 `kind="transformer"`、`config/transformer.toml`、`tools/score_diff.py`
-- 但目前的 CPU 訓練結果 **未達標**：1 epoch `hfl/chinese-roberta-wwm-ext` 的 test AP 只有 **0.612**，`ready=false`
-- 預設仍是 DAN；不要用這個 Transformer 做自動回退
+- 2026-12-22 已用本機 CUDA（RTX 3070 Ti）微調 `hfl/chinese-roberta-wwm-ext` 3 epochs，訓練資料為 22,146 筆 production-like rows。
+- 2026-12-16 production holdout：AP 0.3712、ROC-AUC 0.7411；2026-12-17：AP 0.3517、AUC 0.6736；live 2026-12-21–22：AP 0.1507、AUC 0.6991。
+- 與 4-DAN ensemble 50/50 混合後：2026-12-16 AP 0.4278 / AUC 0.7882、2026-12-17 AP 0.4114、live AP 0.1567。
+- 預設仍是 CPU-friendly 的 DAN ensemble；不要用這個 Transformer 做自動回退
 
 ## 安裝
 
@@ -18,13 +20,15 @@ python3 -m venv .venv-transformer
 ```bash
 .venv-transformer/bin/python -m tools.train_transformer \
   --base hfl/chinese-roberta-wwm-ext \
-  --data data/dataset.jsonl \
-  --out artifacts_transformer \
+  --train-data data/splits_prod_big/train_hist.jsonl \
+  --val-data data/splits_prod_big/val_prod.jsonl \
+  --test-data data/splits_prod_big/test_prod.jsonl \
+  --out artifacts_transformer_big \
   --epochs 3 --batch-size 16 --max-length 192
 ```
 
-CPU 上 1 epoch 約 12 分鐘；正式訓練建議 GPU。  
-若 GPU 不足，可先用 `hfl/rbt6` 或 `--max-length 128`，但 accuracy 會下降。
+`tools/train_transformer.py` 會自動使用 CUDA（`--cpu` 可強制 CPU）。這次 22,146 筆訓練資料、3 epochs 在本機 GPU 約 21 分鐘。
+舊版 `hfl/chinese-roberta-wwm-ext` checkpoint 是舊 pickle 格式，PyTorch 新版預設 `weights_only=True` 會拒載；本機曾先以 `weights_only=False` 載入後轉為 safetensors，再進行訓練。
 
 ## 使用
 
@@ -37,13 +41,12 @@ CPU 上 1 epoch 約 12 分鐘；正式訓練建議 GPU。
 
 ## 為什麼還沒換
 
-- 1 epoch AP 0.612、ROC-AUC 0.73，遠低於 DAN 的 AP 0.943
-- 需要 3–5 epochs + GPU；以目前 4,890 筆標籤，未必能穩定超過 DAN
-- 真正瓶頸仍是標籤（尤其是「正常維護」負樣本）
+- 單獨 Transformer 在 production holdout 的 AP（0.3712）仍低於 4-DAN ensemble（0.4272）。
+- 混合後 ranking 更好，但需要 PyTorch/transformers、模型目錄約數百 MB，且 Toolforge 只有 CPU；部署與每月重訓成本明顯增加。
+- 舊 CPU 實驗（1 epoch `hfl/chinese-roberta-wwm-ext`：test AP 0.612、`ready=false`）已不代表目前結果。
 
 ## 建議
 
-1. 先用標註工具補 300–500 筆「正常維護」負樣本
-2. GPU 上 fine-tune 3–5 epochs
-3. 與 DAN 在同一個時間切分比較；達 P≥0.99 才切換
-4. 現階段不要把 `config/transformer.toml` 當正式設定
+1. 若要把 transformer 納入 production，先解決 CPU 推論成本或提供穩定的 GPU 推論服務。
+2. 用同一份 production split 做 threshold 選擇，並重新檢查 `precision ≥ 0.99 / recall ≥ 0.10` 的門檻。
+3. 不要在未重新校準前切換 `kind="transformer"`。

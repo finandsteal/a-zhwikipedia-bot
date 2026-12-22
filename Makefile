@@ -29,10 +29,13 @@ gbdt:
 	$(GBDT_PYTHON) -m tools.train_gbdt --data data/sections.jsonl --out artifacts_gbdt --test-after 2026-11-05T00:00:00Z
 
 ensemble:
-	$(PYTHON) -m tools.build_ensemble --data data/dataset.jsonl --out artifacts/ensemble \
-		--members artifacts/ensemble/base artifacts/ensemble/seed1 artifacts/ensemble/seed2 \
-			artifacts/ensemble/min4 artifacts/ensemble/lr artifacts/ensemble/seed3 \
-		--target-precision 0.995
+	$(PYTHON) -m tools.build_ensemble \
+		--train-data data/splits_prod_big/train.jsonl \
+		--val-data data/splits_prod_big/val_prod.jsonl \
+		--test-data data/splits_prod_big/test_prod.jsonl \
+		--out artifacts/ensemble \
+		--members artifacts/ensemble/base artifacts/ensemble/seed1 artifacts/ensemble/seed2 artifacts/ensemble/seed3 \
+		--target-precision 0.99
 
 feedback:
 	$(PYTHON) -m tools.collect_feedback --config config/config.toml

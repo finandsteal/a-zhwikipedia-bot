@@ -162,6 +162,9 @@ def evaluate_logits(
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="data/dataset.jsonl")
+    parser.add_argument("--train-data", default="")
+    parser.add_argument("--val-data", default="")
+    parser.add_argument("--test-data", default="")
     parser.add_argument("--out", default="artifacts")
     parser.add_argument("--test-after", default="2026-11-01T00:00:00Z")
     parser.add_argument("--val-fraction", type=float, default=0.15)
@@ -170,6 +173,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--dropout", type=float, default=0.30)
     parser.add_argument("--l2", type=float, default=1e-5)
+    parser.add_argument("--embed-dim", type=int, default=64)
+    parser.add_argument("--hidden-num", type=int, default=32)
+    parser.add_argument("--hidden1", type=int, default=128)
+    parser.add_argument("--hidden2", type=int, default=64)
     parser.add_argument("--seed", type=int, default=20261114)
     parser.add_argument("--max-vocab", type=int, default=60_000)
     parser.add_argument("--min-count", type=int, default=2)
@@ -184,22 +191,35 @@ def main(argv: list[str] | None = None) -> int:
     np.random.seed(args.seed)
     rng = np.random.default_rng(args.seed)
 
-    data_path = Path(args.data)
-    rows = load_rows(data_path)
-    if not rows:
-        raise SystemExit(f"no usable rows in {data_path}")
-    print(f"loaded {len(rows)} rows from {data_path}")
-
-    train_rows, val_rows, test_rows, vip_holdout_rows = split_rows(
-        rows, args.test_after, args.val_fraction
-    )
+    custom = (args.train_data, args.val_data, args.test_data)
+    if any(custom) and not all(custom):
+        raise SystemExit("--train-data, --val-data and --test-data must be given together")
+    if all(custom):
+        data_path = Path(args.train_data)
+        train_rows = load_rows(Path(args.train_data))
+        val_rows = load_rows(Path(args.val_data))
+        test_rows = load_rows(Path(args.test_data))
+        rows = train_rows + val_rows + test_rows
+        vip_holdout_rows: list[dict] = []
+        test_after_label = "custom"
+        print(f"loaded custom splits train={len(train_rows)} val={len(val_rows)} test={len(test_rows)}")
+    else:
+        data_path = Path(args.data)
+        rows = load_rows(data_path)
+        if not rows:
+            raise SystemExit(f"no usable rows in {data_path}")
+        print(f"loaded {len(rows)} rows from {data_path}")
+        train_rows, val_rows, test_rows, vip_holdout_rows = split_rows(
+            rows, args.test_after, args.val_fraction
+        )
+        test_after_label = args.test_after
 
     if not train_rows or not val_rows or not test_rows:
         raise SystemExit("split produced an empty partition")
 
     print(
         f"split train={len(train_rows)} val={len(val_rows)} test={len(test_rows)} "
-        f"(cutoff {args.test_after})"
+        f"(cutoff {test_after_label})"
     )
     for name, part in (("train", train_rows), ("val", val_rows), ("test", test_rows)):
         pos = sum(1 for r in part if int(r["label"]) == 1)
@@ -236,6 +256,10 @@ def main(argv: list[str] | None = None) -> int:
         feature_names=list(NUMERIC_FEATURES),
         mean=mean.tolist(),
         std=std.tolist(),
+        embed_dim=args.embed_dim,
+        hidden_num=args.hidden_num,
+        hidden1=args.hidden1,
+        hidden2=args.hidden2,
         vocab_size=len(vocab),
         trained_at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         version=1,
@@ -388,7 +412,7 @@ def main(argv: list[str] | None = None) -> int:
             "train": len(train_rows),
             "val": len(val_rows),
             "test": len(test_rows),
-            "test_after": args.test_after,
+            "test_after": test_after_label,
         },
         "train": train_summary,
         "val": val_summary,
@@ -432,7 +456,7 @@ def main(argv: list[str] | None = None) -> int:
                 "test_recall": test_cm["recall"],
                 "calibration": calibrator.to_dict(),
                 "trained_at": metrics["trained_at"],
-                "test_after": args.test_after,
+                "test_after": test_after_label,
                 "model_version": 1,
             },
             ensure_ascii=False,

@@ -35,7 +35,7 @@ zh.wikipedia API
                     └────────────► SQLite / audit.jsonl / dashboard.md
 ```
 
-- **模型**：三路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題）＋ 數值特徵 → 兩層 ReLU → sigmoid。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。部署也用 **6 模型機率平均 ensemble**（`kind = "ensemble"`）。
+- **模型**：三路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題）＋ 數值特徵 → 兩層 ReLU → sigmoid。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。部署採用 **4 模型 production-distribution DAN 機率平均 ensemble**（`kind = "ensemble"`）。
 - **標籤**：[[WP:VIP]] 存檔中「已封禁/已鎖定」且附 diff 的提報（高精度、量少）＋ 帶 `mw-reverted` 標籤的編輯（量大、較吵）。負樣本為存活至少 3 天的隨機主命名空間編輯。
 - **回退方式**：預設 `revert_method = "undo"`（`action=edit` + `baserevid`，需要 `edit` 權限）；若之後取得 `rollback` 權限，可切回 `"rollback"`。
 - **LTA**：從〈[持續出沒的破壞者](https://zh.wikipedia.org/wiki/Wikipedia:%E6%8C%81%E7%BB%AD%E5%87%BA%E6%B2%A1%E7%9A%84%E7%A0%B4%E5%9D%8F%E8%80%85)〉整理出**窄範圍**的觀察規則；命中只提高人工複核優先級，**不單獨構成回退理由**。
@@ -78,6 +78,8 @@ python -m tools.annotate --data reports/review_queue.jsonl --port 8765
 
 `make once` 會讀取真實最近更改、抓取修訂、評分、把「本來會回退」的編輯寫入 `reports/audit.jsonl` 與 `reports/review_queue.jsonl`，但**不會寫入維基百科**。
 
+> 上面是原本的 base-distribution 快速流程；2026-12-22 起的部署模型改用 production-distribution 重訓（`tools/build_live_dataset.py`、`tools/build_production_dataset.py`、`tools/split_production_data.py`），結果見「目前模型表現」。
+
 ## Cascade（預設開啟）
 
 模型前先跑便宜規則：trusted groups、redirect、繁簡轉換、空白/標點/模板格式變更。
@@ -86,24 +88,52 @@ python -m tools.annotate --data reports/review_queue.jsonl --port 8765
 - [Cascade 設計](docs/CASCADE.md)
 - 設定：`[cascade] enabled/skip_format/skip_redirect`
 
-## Transformer（實驗中，暫不部署）
+## Transformer（已用 CUDA 實驗；暫不部署）
 
 已加入 `config/transformer.toml`、`vandalbot/transformer.py`、`tools/train_transformer.py`。
 
-- 1 epoch `hfl/chinese-roberta-wwm-ext`：test AP **0.612**、`ready=false`
-- 需要 GPU 與 3–5 epochs；目前沒有超過 DAN
-- 預設仍是 `kind="dan"`，不要拿 Transformer 自動回退
+- 2026-12-22 以本機 RTX 3070 Ti（CUDA）微調 `hfl/chinese-roberta-wwm-ext` 3 epochs，訓練資料為 22,146 筆 production-like rows。
+- 單獨在 production holdout：2026-12-16 AP **0.3712** / AUC **0.7411**；2026-12-17 AP 0.3517 / AUC 0.6736；live 2026-12-21–22 AP 0.1507 / AUC 0.6991。
+- 與 4-DAN ensemble 以 0.5/0.5 混合後：2026-12-16 AP 0.4278 / AUC 0.7882；2026-12-17 AP 0.4114 / AUC 0.6796；live AP 0.1567 / AUC 0.7333。
+- 部署仍用 CPU-friendly 的 4-DAN ensemble；Transformer 需要 PyTorch、模型檔與 CPU 推論時間，暫不切換。
+- 舊的 1 epoch CPU 實驗（test AP 0.612、`ready=false`）只作歷史紀錄。
 - 詳細：[docs/TRANSFORMER.md](docs/TRANSFORMER.md)
 
 ## GBDT（章節＋元數據）— 實驗中，暫不部署
 
 GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更＋元數據，但實測發現**時間特徵洩漏**：樹的根節點大量使用 `hour_cos`，導致不同時段的 live 編輯全部得到 0.993–0.995。移除時間特徵後，test AP 掉到 0.776、precision 不足，`ready=false`。
 
-- 部署預設已切到 6 模型 ensemble（`kind="ensemble"`）；GBDT 只保留作研究
+- 部署預設已切到 4 模型 production ensemble（`kind="ensemble"`）；GBDT 只保留作研究
 - GBDT 只保留作研究，不要拿去自動回退
 - 詳細除錯：[docs/GBDT.md](docs/GBDT.md)
 
-## 目前模型表現
+## 目前模型表現（2026-12-22 重訓後）
+
+目前部署的 `artifacts/ensemble/` 是 **4 個 DAN 成員的機率平均**，已用 production-distribution 資料重訓：
+
+- 基礎資料：4,890 筆（VIP、`mw-reverted`、隨機負樣本）。
+- production-like 資料：從 recent changes 抽取的 23 個日期、19,223 筆由非 trusted groups 帳號（主要為臨時/新帳號）產生的編輯。標籤為 `mw-reverted`，或由另一位使用者對該修訂做的 `mw-manual-revert` / `mw-undo` / `mw-rollback`；只有本人回退的列排除。2026-12-13 與 2026-12-16 留作 validation/test，其餘 17,256 筆加入訓練。
+- live 訓練資料：2026-12-18–20 實際由機器人評分的 1,387 筆 live 候選。
+- 最終訓練 **23,533 筆**。模型選模使用 2026-12-13 production validation 與 live validation；ensemble 門檻以 2026-12-13 production validation 選出。
+
+以下排名指標限制在 Automoderator 有回傳 Lift Wing 分數的共同列：
+
+| 留出測試集 | 筆數（正） | test AP | test ROC-AUC |
+|---|---:|---:|---:|
+| production 2026-12-16 | 939 (155) | **0.4272** | **0.7623** |
+| production 2026-12-17（額外留出） | 886 (89) | **0.3617** | **0.6563** |
+| live 2026-12-21–22 | 923 (49) | 0.1094 | **0.7040** |
+
+- 相對於重訓前的 6 成員 ensemble，2026-12-16 的 AP 由 0.1766 提升到 0.4272、AUC 由 0.4659 提升到 0.7623；2026-12-17 的 AP 也由 0.1533 提升到 0.3617。這些是較成熟的 production holdout，比舊 base holdout 更接近實際候選流。
+- 最新 live 區塊的標籤較新、尚未成熟，AP 仍低（同一批 AutoModerator 為 0.1622）；但在較成熟的 production holdouts，新模型已高於 AutoModerator（見下一節）。
+- 依目前 `precision ≥ 0.99 / recall ≥ 0.10` 的標準仍是 **`ready=false`**：validation 可選到 precision 1.0 的門檻 `0.915`，但 recall 只有 0.0227。`trial_mode=true` 保留，daemon 現在只會把高分候選送入 review，不會執行自動回退；若要恢復 canary 自動回退，需要重新決定門檻與 recall 取捨。
+- 本專案也用本機 CUDA 訓練了 `hfl/chinese-roberta-wwm-ext`（3 epochs）。Transformer 單獨在 2026-12-16 的 AP 0.3712、AUC 0.7411；與 4-DAN ensemble 以 0.5/0.5 混合後，2026-12-16 AP 0.4278 / AUC 0.7882、2026-12-17 AP 0.4114 / AUC 0.6796、live AP 0.1567 / AUC 0.7333。目前未切換部署，因為需要 PyTorch、較大模型檔與 CPU 推論成本。詳見 [docs/TRANSFORMER.md](docs/TRANSFORMER.md) 與 `artifacts/production_comparison.json`。
+
+## 舊模型與歷史實驗（重訓前）
+
+> 以下保留重訓前的舊模型結果與實驗紀錄；現行模型以「目前模型表現（2026-12-22 重訓後）」為準。
+
+### 舊模型表現
 
 > 下列數字由 `make train` 產生，測試集是**時間上更晚**的編輯，並非隨機切分。實際數字請以你重新訓練後的 `artifacts/metrics.json` 為準。
 
@@ -121,7 +151,7 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 | VIP holdout（129 正 + 710 負）precision | **1.0000** |
 | VIP holdout recall | **0.6667** |
 
-目前部署的 `artifacts/ensemble/` 是 6 個模型的機率平均（baseline、seed 1/2/3，以及 `min_count=4`、`lr=0.002` 兩個多樣性成員）。門檻以 validation 與 VIP holdout 選出，並用 0.995 作安全邊際（高於 0.99 目標）：
+當時部署的 `artifacts/ensemble/` 是 6 個模型的機率平均（baseline、seed 1/2/3，以及 `min_count=4`、`lr=0.002` 兩個多樣性成員）。門檻以 validation 與 VIP holdout 選出，並用 0.995 作安全邊際（高於 0.99 目標）：
 
 | 指標 | 數值 |
 |---|---|
@@ -143,7 +173,30 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 ## 與 Automoderator 的比較
 
-> **重要更新（2026-12-22）：** 下面的離線 holdout 比較**不能直接推論線上表現**。實時 shadow 測試顯示，部署後的候選流多為非受信任的新手/臨時帳號，模型的 live precision 明顯下降；請以本節後半的「實時 shadow 測試」為準。
+zh.wikipedia 的 Automoderator 目前啟用 Wikimedia 的 **Revert Risk 多語言模型**（`MediaWiki:AutoModeratorMultilingualConfig.json`：`EnableMultilingual = true`、`EnableLanguageAgnostic = false`、門檻 `0.995`；語言無關的舊設定門檻為 `0.99`，目前未啟用）。本節比較的是**評分模型**，不是整個機器人的實際動作。
+
+### 生產分佈比較（2026-12-22 重訓後）
+
+下表只計入 AutoModerator 有回傳 Lift Wing 分數的共同列：
+
+| 留出測試集 | 新 4-DAN AP / AUC | AutoModerator AP / AUC | 舊 6-DAN AP / AUC |
+|---|---:|---:|---:|
+| production 2026-12-16 | **0.4272 / 0.7623** | 0.3151 / 0.7097 | 0.1766 / 0.4659 |
+| production 2026-12-17 | **0.3617 / 0.6563** | 0.2097 / 0.6329 | 0.1533 / 0.5413 |
+| live 2026-12-21–22 | 0.1094 / **0.7040** | **0.1622** / 0.6942 | 0.0765 / 0.5701 |
+
+- 在較成熟的 production holdouts，本專案的新模型明顯優於 AutoModerator 與舊模型；在最新的 live 標籤上，AutoModerator 的 AP 仍較高。後者可能同時反映標籤成熟度、日期差異與模型差異，不能當成穩定的 production 結論。
+- AutoModerator 的設定門檻 `0.995` 在這三批測試中都沒有產生回退；本專案也因 `ready=false` 未啟用自動門檻。因此這仍是離線 ranking 比較，不是實際動作的 A/B。
+- 如果把本機 CUDA 訓練的 transformer 混合進來，ranking 可再提升：production 2026-12-16 AP 0.4278、2026-12-17 AP 0.4114、live AP 0.1567；但模型與 runtime 較重，這次未部署。
+- 真正的線上 A/B 需要把真人編輯隨機分派並修改 Automoderator 設定，需社群/BRFA 同意；目前不應由工具帳號自行做。
+- 標籤是弱標籤（`mw-reverted` 或手動回退；存活編輯作負樣本），Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有安全閘門。完整數字與 operating point 見 `artifacts/production_comparison.json`。
+
+### 重訓前的歷史
+
+- 舊 6 成員 ensemble 在原本的 base holdout 上 AP 0.9515 vs AutoModerator 0.6891，但在 2026-12-18–20 的 live shadow 上 AP 約 0.10 vs 0.30；這暴露了 base 資料與實際候選流的負樣本分佈差異（舊 base holdout 負樣本約 87% 是 established users，live 候選流負樣本約 64% 是臨時帳號），也促成這次 production-distribution 重訓。
+- 舊的詳細結果與門檻表保留在下方「重訓前的 Automoderator 比較（歷史）」，原始輸出在 `artifacts/automoderator_comparison.json` 與 `artifacts/live_shadow_ab.json`。
+
+## 重訓前的 Automoderator 比較（歷史）
 
 ### 離線 holdout 比較
 
@@ -151,7 +204,7 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 - 測試集：`test_after = 2026-11-05T00:00:00Z`，共 1,125 筆主命名空間編輯。
 - 可比較資料：Lift Wing 在 1,082 筆上同時回傳兩個 Revert Risk 模型的分數（406 正、676 負）；另有 43 筆因 parent revision 不存在而無法取得 Revert Risk 分數。以下數字都在這 1,082 筆交集上計算。
-- 本專案分數：目前部署的 6 成員 ensemble，實際門檻為 `0.84283`。
+- 本專案分數：當時部署的 6 成員 ensemble，實際門檻為 `0.84283`。
 
 | 排名指標 | 本專案 ensemble | Automoderator / Revert Risk 多語言 | Revert Risk 語言無關（備查） |
 |---|---:|---:|---:|
@@ -174,7 +227,7 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 > 這是離線評分比較，不是線上 A/B 測試。標籤來自本專案資料集（VIP、`mw-reverted`、隨機負樣本），本身有噪音與選擇偏差；Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有更多安全閘門，兩邊的實際部署行為仍會不同。重現方式：`python -m tools.compare_automoderator --config config/config.toml`；結果輸出在 `artifacts/automoderator_comparison.json`，Lift Wing 分數則快取在 `data/automoderator_scores.json`。
 
-### 實時 shadow 測試（2026-12-22）
+### 舊 6 成員模型的實時 shadow 測試（2026-12-22）
 
 真正的線上 A/B（把真人編輯隨機分配給 Automoderator 與本專案、實際回退其中一邊）需要修改 Automoderator 設定並取得社群同意；本工具帳號不能也不應自行做。因此這次做的是 **live shadow A/B**：不改動任何維基編輯，只用機器人自 2026-12-18 14:21 UTC 起在 `data/state.sqlite3` 實際評分過的 3,348 筆候選編輯，比較本專案分數與 Automoderator 目前啟用的 multilingual Revert Risk（v4，門檻 0.995）。
 
@@ -193,7 +246,7 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 這個結果和離線 holdout 相反，主因是**分佈轉移**：離線測試集的負樣本只有 95/710（13%）是臨時帳號，但機器人實際的候選流已排除 trusted groups，live 樣本的負樣本有 806/1,262（64%）是臨時帳號。模型在舊 holdout 上學到的分數分佈不能直接套到這個候選流；在候選流上，它會把大量善意的新手/臨時帳號編輯評成高分。因此較早的「本專案優於 Automoderator」只成立在該離線資料集上，**不是** production 結論。
 
-下一步應該是：
+當時的下一步（部分已在 2026-12-22 production 重訓中實作）：
 
 1. 維持 `trial_mode=true`，在重新校正前不要開 trial mode off。
 2. 從實際候選流抽 hard negative（特別是高分但未回退的新手/臨時帳號編輯）加入訓練與 validation。
@@ -238,7 +291,11 @@ tools/
   compare_variants.py 比較 baseline 與 temp/new 變體
   stability.py     多時間切點、bootstrap、門檻掃描
   build_dataset.py 建立 diff 資料集（可續傳、平行唯讀抓取）
+  build_live_dataset.py 把 bot 的 live 候選流轉成有標籤的資料集
+  build_production_dataset.py 收集非 trusted groups 的 production-like 編輯
+  split_live_data.py / split_production_data.py 建立 chronological splits
   train.py         訓練、校準、時間切分評估、門檻選擇
+  train_transformer.py 以 CUDA/CPU 微調中文 RoBERTa（未部署）
 tests/             單元測試（含梯度檢查）
 config/
   config.toml      預設 shadow 設定
@@ -281,7 +338,7 @@ bash toolforge/start.sh
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
-- `monthly-retrain`：每月依討論頁的誤判標記重新訓練 ensemble；只使用改善模型的月份，通過安全門檻才替換模型
+- `monthly-retrain`：每月依討論頁的誤判標記重新訓練 ensemble；只使用改善模型的月份，通過安全門檻才替換模型。**目前這個回饋重訓流程仍以 base split 訓練/評估，尚未遷移到 production split；在新的 split guard 下，它不會自動替換目前模型。**
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
@@ -344,6 +401,9 @@ make retrain    # 收標籤 + 重訓 6 成員 ensemble + 安全晉升
 `min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，且
 test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才替換
 `artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
+
+> **重要（2026-12-22）**：現行部署模型以 production-distribution split 訓練/評估，而上述回饋重訓仍以 base dataset 與舊 split 為準。`update_check.py` 現在會拒絕 `split.test` 筆數不一致的比較（`test_split_mismatch`），所以回饋重訓目前只會留下候選，不會自動替換新模型；等 feedback 重訓遷移到 production split 後再啟用自動晉升。
+
 也可手動比較兩份 metrics：
 
 ```bash

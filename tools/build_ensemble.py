@@ -75,6 +75,9 @@ def _summary_block(y: np.ndarray, p: np.ndarray, threshold: float, mask=None) ->
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="data/dataset.jsonl")
+    parser.add_argument("--train-data", default="")
+    parser.add_argument("--val-data", default="")
+    parser.add_argument("--test-data", default="")
     parser.add_argument("--out", default="artifacts_ensemble")
     parser.add_argument(
         "--members",
@@ -87,15 +90,29 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-recall", type=float, default=0.10)
     args = parser.parse_args(argv)
 
-    rows = load_rows(Path(args.data))
-    if not rows:
-        raise SystemExit(f"no usable rows in {args.data}")
-    train_rows, val_rows, test_rows, vip_holdout_rows = split_rows(
-        rows, args.test_after, args.val_fraction
-    )
+    custom = (args.train_data, args.val_data, args.test_data)
+    if any(custom) and not all(custom):
+        raise SystemExit("--train-data, --val-data and --test-data must be given together")
+    if all(custom):
+        train_rows = load_rows(Path(args.train_data))
+        val_rows = load_rows(Path(args.val_data))
+        test_rows = load_rows(Path(args.test_data))
+        rows = train_rows + val_rows + test_rows
+        vip_holdout_rows: list[dict] = []
+        data_label = f"{args.train_data} + {args.val_data} + {args.test_data}"
+        test_after_label = "custom"
+    else:
+        rows = load_rows(Path(args.data))
+        if not rows:
+            raise SystemExit(f"no usable rows in {args.data}")
+        train_rows, val_rows, test_rows, vip_holdout_rows = split_rows(
+            rows, args.test_after, args.val_fraction
+        )
+        data_label = args.data
+        test_after_label = args.test_after
     print(
         f"split train={len(train_rows)} val={len(val_rows)} test={len(test_rows)} "
-        f"(cutoff {args.test_after})"
+        f"(cutoff {test_after_label})"
     )
 
     members = []
@@ -117,16 +134,27 @@ def main(argv: list[str] | None = None) -> int:
     # Use validation negatives for threshold tuning; test negatives are never
     # part of threshold selection.  The VIP holdout supplies positives without
     # reusing the validation positives.
-    vip_eval_rows = vip_holdout_rows + [
-        r for r in val_rows if int(r.get("label", 0)) == 0
-    ]
-    y_vip = np.asarray([int(r["label"]) for r in vip_eval_rows], dtype=np.float64)
-    p_vip = ensemble.predict_proba([row_to_bundle(r) for r in vip_eval_rows])
-
-    chosen = _choose_with_vip(
-        y_val, p_val, y_vip, p_vip,
-        args.target_precision, args.min_recall,
+    vip_eval_rows = (
+        vip_holdout_rows + [r for r in val_rows if int(r.get("label", 0)) == 0]
+        if vip_holdout_rows
+        else []
     )
+    y_vip = np.asarray([int(r["label"]) for r in vip_eval_rows], dtype=np.float64)
+    p_vip = (
+        ensemble.predict_proba([row_to_bundle(r) for r in vip_eval_rows])
+        if vip_eval_rows
+        else np.asarray([], dtype=np.float64)
+    )
+
+    if vip_eval_rows:
+        chosen = _choose_with_vip(
+            y_val, p_val, y_vip, p_vip,
+            args.target_precision, args.min_recall,
+        )
+    else:
+        chosen = choose_threshold(
+            y_val, p_val, args.target_precision, args.min_recall
+        )
     review_chosen = choose_threshold(y_val, p_val, 0.90, 0.20)
     auto = float(chosen["threshold"]) if chosen.get("ready") else 0.995
     review = float(review_chosen["threshold"]) if review_chosen.get("ready") else 0.50
@@ -134,10 +162,10 @@ def main(argv: list[str] | None = None) -> int:
 
     test_cm = confusion(y_test, p_test, auto)
     test_pos = int((y_test > 0).sum())
-    vip_cm = confusion(y_vip, p_vip, auto)
+    vip_cm = confusion(y_vip, p_vip, auto) if vip_eval_rows else None
     vip_ready = (
         vip_cm["precision"] >= args.target_precision
-        if len(vip_eval_rows) > 0
+        if vip_cm is not None
         else True
     )
     ready = bool(
@@ -157,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     test_summary = summary(y_test, p_test, auto)
     metrics = {
         "dataset": {
-            "path": args.data,
+            "path": data_label,
             "rows": len(rows),
             "positives": int(sum(int(r["label"]) for r in rows)),
             "sources": dict(Counter(r.get("source", "?") for r in rows)),
@@ -166,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
             "train": len(train_rows),
             "val": len(val_rows),
             "test": len(test_rows),
-            "test_after": args.test_after,
+            "test_after": test_after_label,
         },
         "members": [
             {"path": str(path), "weight": 1.0}
@@ -176,11 +204,15 @@ def main(argv: list[str] | None = None) -> int:
         "test": test_summary,
         "test_vip": _summary_block(y_test, p_test, auto, vip_mask),
         "test_reverted": _summary_block(y_test, p_test, auto, rev_mask),
-        "vip_holdout": {
-            **summary(y_vip, p_vip, auto),
-            "rows": len(vip_eval_rows),
-            "positives": len(vip_holdout_rows),
-        },
+        "vip_holdout": (
+            {
+                **summary(y_vip, p_vip, auto),
+                "rows": len(vip_eval_rows),
+                "positives": len(vip_holdout_rows),
+            }
+            if vip_eval_rows
+            else {}
+        ),
         "chosen_on_val": chosen,
         "review_chosen_on_val": review_chosen,
         "auto": auto,
@@ -224,7 +256,7 @@ def main(argv: list[str] | None = None) -> int:
                 "test_recall": test_cm["recall"],
                 "calibration": {"a": 1.0, "b": 0.0, "fitted": False},
                 "trained_at": metrics["trained_at"],
-                "test_after": args.test_after,
+                "test_after": test_after_label,
                 "model_version": 1,
             },
             ensure_ascii=False,

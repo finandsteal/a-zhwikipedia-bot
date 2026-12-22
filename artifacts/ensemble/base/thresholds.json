@@ -1,19 +1,19 @@
 {
-  "auto": 0.8896703839839509,
-  "review": 0.550569938121225,
-  "ready": true,
+  "auto": 0.995,
+  "review": 0.5,
+  "ready": false,
   "target_precision": 0.99,
   "min_recall": 0.1,
-  "val_precision": 0.9943502824858758,
-  "val_recall": 0.6717557251908397,
-  "test_precision": 1.0,
-  "test_recall": 0.6481927710843374,
+  "val_precision": 1.0,
+  "val_recall": 0.008888888888888889,
+  "test_precision": 0.0,
+  "test_recall": 0.0,
   "calibration": {
-    "a": 0.5558627939562039,
-    "b": -0.4900441330066306,
+    "a": 0.39653035938962866,
+    "b": -0.01252913962217931,
     "fitted": true
   },
-  "trained_at": "2026-11-14T03:43:54+00:00",
-  "test_after": "2026-11-05T00:00:00Z",
+  "trained_at": "2026-12-22T05:00:53+00:00",
+  "test_after": "custom",
   "model_version": 1
 }

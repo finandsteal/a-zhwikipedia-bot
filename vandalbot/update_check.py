@@ -44,6 +44,14 @@ def compare_models(
         return UpdateDecision(False, "candidate_test_precision_below_target")
     if not current:
         return UpdateDecision(True, "no_current_model")
+    candidate_test_size = int(_metric(candidate, "split", "test", default=0.0))
+    current_test_size = int(_metric(current, "split", "test", default=0.0))
+    if (
+        candidate_test_size
+        and current_test_size
+        and candidate_test_size != current_test_size
+    ):
+        return UpdateDecision(False, "test_split_mismatch")
 
     candidate_val_ap = _metric(candidate, "val", "average_precision")
     current_val_ap = _metric(current, "val", "average_precision")

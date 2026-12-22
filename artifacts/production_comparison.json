@@ -1,0 +1,165 @@
+{
+  "generated_at": "2026-12-22T05:14:22+00:00",
+  "deployed_model": "artifacts/ensemble (4-member production-distribution DAN ensemble)",
+  "training_data": {
+    "rows": 23533,
+    "description": "4,890 base rows + 17,256 production-distribution rows dated before 2026-12-13 + 1,387 live candidate rows from 2026-12-18..20"
+  },
+  "labels": "mw-reverted tag or manual/undo/rollback revert by another user; self-only reverts excluded; negatives survived",
+  "models": {
+    "production_2026-12-16": {
+      "n": 958,
+      "positives": 155,
+      "auto_covered": 939,
+      "auto_positives": 155,
+      "models": {
+        "new_ensemble": {
+          "average_precision": 0.42715465761818505,
+          "roc_auc": 0.7623436471362739,
+          "operating_point": {
+            "threshold": 0.915,
+            "precision": 1.0,
+            "recall": 0.0064516129032258064,
+            "tp": 1,
+            "fp": 0
+          }
+        },
+        "old_ensemble": {
+          "average_precision": 0.17662770469853384,
+          "roc_auc": 0.46588215931533905,
+          "operating_point": {
+            "threshold": 0.8428279837257447,
+            "precision": 0.1536050156739812,
+            "recall": 0.632258064516129,
+            "tp": 98,
+            "fp": 540
+          }
+        },
+        "automoderator_multilingual": {
+          "average_precision": 0.3151423790132043,
+          "roc_auc": 0.7096609611586571,
+          "operating_point": {
+            "threshold": 0.995,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 0
+          }
+        },
+        "gpu_transformer": {
+          "average_precision": 0.3729932987409042,
+          "roc_auc": 0.7365454246214614
+        },
+        "new_ensemble_plus_gpu_transformer": {
+          "average_precision": 0.4278338546220079,
+          "roc_auc": 0.7881830151415404
+        }
+      }
+    },
+    "production_2026-12-17": {
+      "n": 912,
+      "positives": 90,
+      "auto_covered": 886,
+      "auto_positives": 89,
+      "models": {
+        "new_ensemble": {
+          "average_precision": 0.36173272990114047,
+          "roc_auc": 0.656295377327901,
+          "operating_point": {
+            "threshold": 0.915,
+            "precision": 1.0,
+            "recall": 0.0449438202247191,
+            "tp": 4,
+            "fp": 0
+          }
+        },
+        "old_ensemble": {
+          "average_precision": 0.15330759736488708,
+          "roc_auc": 0.541313633992641,
+          "operating_point": {
+            "threshold": 0.8428279837257447,
+            "precision": 0.10118043844856661,
+            "recall": 0.6741573033707865,
+            "tp": 60,
+            "fp": 533
+          }
+        },
+        "automoderator_multilingual": {
+          "average_precision": 0.20970487747651365,
+          "roc_auc": 0.6328507182834506,
+          "operating_point": {
+            "threshold": 0.995,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 0
+          }
+        },
+        "gpu_transformer": {
+          "average_precision": 0.3516682540908334,
+          "roc_auc": 0.673558146419861
+        },
+        "new_ensemble_plus_gpu_transformer": {
+          "average_precision": 0.41143791276991554,
+          "roc_auc": 0.6796131560768612
+        }
+      }
+    },
+    "live_2026-12-21_22": {
+      "n": 928,
+      "positives": 49,
+      "auto_covered": 923,
+      "auto_positives": 49,
+      "models": {
+        "new_ensemble": {
+          "average_precision": 0.10940370460310093,
+          "roc_auc": 0.7039882314481857,
+          "operating_point": {
+            "threshold": 0.915,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 4
+          }
+        },
+        "old_ensemble": {
+          "average_precision": 0.07650344716515979,
+          "roc_auc": 0.5700509036566572,
+          "operating_point": {
+            "threshold": 0.8428279837257447,
+            "precision": 0.06164383561643835,
+            "recall": 0.7346938775510204,
+            "tp": 36,
+            "fp": 548
+          }
+        },
+        "automoderator_multilingual": {
+          "average_precision": 0.16224981365045135,
+          "roc_auc": 0.6942278055386915,
+          "operating_point": {
+            "threshold": 0.995,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
+            "fp": 0
+          }
+        },
+        "gpu_transformer": {
+          "average_precision": 0.15072793237962986,
+          "roc_auc": 0.6977303507215243
+        },
+        "new_ensemble_plus_gpu_transformer": {
+          "average_precision": 0.156686151524093,
+          "roc_auc": 0.7332928594778872
+        }
+      }
+    }
+  },
+  "notes": [
+    "Metrics are computed on the rows with a RevertRisk score (common coverage).",
+    "The 2026-12-21/22 live labels are newer and less mature than the production holdouts.",
+    "The 0.915 operating point for new_ensemble is selected on the 2026-12-13 production validation split at precision 1.0 (recall 0.0227).",
+    "The deployed ensemble has ready=false under the configured 0.99 precision / 0.10 recall criterion; threshold 0.915 shown above is the validation-selected high-precision point.",
+    "The GPU transformer is an offline experiment and is not part of the deployed CPU ensemble."
+  ]
+}

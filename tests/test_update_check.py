@@ -12,8 +12,9 @@ def _metrics(
     test_ap: float = 0.95,
     test_recall: float = 0.70,
     test_precision: float = 1.0,
+    test_size: int | None = None,
 ) -> dict:
-    return {
+    metrics = {
         "ready": ready,
         "val": {"average_precision": val_ap},
         "test": {
@@ -22,6 +23,9 @@ def _metrics(
             "precision": test_precision,
         },
     }
+    if test_size is not None:
+        metrics["split"] = {"test": test_size}
+    return metrics
 
 
 def _decide(candidate: dict, current: dict):
@@ -78,6 +82,14 @@ class UpdateCheckTests(unittest.TestCase):
         decision = _decide(_metrics(), {})
         self.assertTrue(decision.promote)
         self.assertEqual(decision.reason, "no_current_model")
+
+    def test_rejects_metrics_from_different_test_splits(self) -> None:
+        decision = _decide(
+            _metrics(val_ap=0.97, test_size=1125),
+            _metrics(val_ap=0.95, test_size=958),
+        )
+        self.assertFalse(decision.promote)
+        self.assertEqual(decision.reason, "test_split_mismatch")
 
 
 if __name__ == "__main__":
