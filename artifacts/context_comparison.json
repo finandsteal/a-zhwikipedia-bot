@@ -120,7 +120,7 @@
   },
   "notes": [
     "Metrics use rows with a RevertRisk multilingual score (common coverage).",
-    "The context ensemble keeps strict ready=false; the deployed config uses allow_unready_model=true with auto_threshold=0.936 in trial/canary mode.",
+    "The ensemble's strict validation selection remains ready=false, but the operator manually set thresholds.ready=true with auto=0.936 in trial/canary mode.",
     "At 0.936 the context ensemble produces 1 TP / 0 FP on 2026-12-16, 1 TP / 0 FP on 2026-12-17, and 0 TP / 1 FP on the 2026-12-21/22 live labels.",
     "Previous 4-DAN values are from artifacts/production_comparison.json."
   ]

@@ -41,7 +41,7 @@
   - 正樣本：[[WP:VIP]] 存檔中已封禁/鎖定且附 diff 的提報（高精度）＋ `mw-reverted` 標籤編輯（擴增）；
   - 負樣本：存活至少 3 天的隨機主命名空間編輯。
 - **時間切分**：test 完全在訓練/校準/門檻選擇之後，避免泄漏。
-- **門檻**：在 validation 上選 precision ≥ 0.99 的最低門檻；test 未達標則 `ready=false`，不自動回退。
+- **門檻**：在 validation 上選 precision ≥ 0.99 的最低門檻；本模型 strict selection 的 recall 低於 0.10，於 2026-12-23 由操作者手動設為 `ready=true`（`auto=0.936`），並在 trial/canary 下運行；這個 recall 取捨需在 BRFA 中揭露。
 
 ### Shadow 結果（請填入實際數字）
 
