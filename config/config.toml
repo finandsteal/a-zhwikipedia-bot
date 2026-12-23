@@ -34,9 +34,9 @@ trial_mode = true             # writes only on canary pages/users
 namespaces = [0]
 
 review_threshold = 0.50
-# Operator decision (2026-12-23): use the high-precision validation point
-# while keeping the strict ready=false model metadata and canary-only writes.
-auto_threshold = 0.9152888363068736
+# Operator decision (2026-12-23): after seeing false positives, use a stricter
+# high-precision threshold while keeping strict ready=false and canary-only writes.
+auto_threshold = 0.936
 target_precision = 0.99
 min_recall = 0.10
 allow_unready_model = true
