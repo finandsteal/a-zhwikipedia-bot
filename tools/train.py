@@ -71,7 +71,18 @@ def row_to_bundle(row: dict) -> FeatureBundle:
         old_chars=int(row.get("old_chars", edit.old_size) or 0),
         new_chars=int(row.get("new_chars", edit.new_size) or 0),
     )
-    return build_feature_bundle(edit, diff, context=" ".join(filter(None, (str(row.get("context_new", "")), str(row.get("context_old", ""))))))
+    context = str(row.get("paragraph_context", "") or "")
+    if not context:
+        context = " ".join(
+            filter(
+                None,
+                (
+                    str(row.get("context_new", "")),
+                    str(row.get("context_old", "")),
+                ),
+            )
+        )
+    return build_feature_bundle(edit, diff, context=context)
 
 
 def split_rows(
@@ -126,6 +137,7 @@ def build_vocab(bundles: list[FeatureBundle], min_count: int, max_vocab: int) ->
         counter.update(bundle.added_tokens)
         counter.update(bundle.removed_tokens)
         counter.update(bundle.meta_tokens)
+        counter.update(bundle.context_tokens)
     vocab = list(SPECIAL_TOKENS)
     for token, count in counter.most_common(max_vocab - len(vocab)):
         if count < min_count:
@@ -138,7 +150,12 @@ def oov_rate(bundles: list[FeatureBundle], stoi: dict[str, int]) -> float:
     total = 0
     missing = 0
     for bundle in bundles:
-        for token in (*bundle.added_tokens, *bundle.removed_tokens, *bundle.meta_tokens):
+        for token in (
+            *bundle.added_tokens,
+            *bundle.removed_tokens,
+            *bundle.meta_tokens,
+            *bundle.context_tokens,
+        ):
             total += 1
             if token not in stoi:
                 missing += 1
@@ -256,6 +273,10 @@ def main(argv: list[str] | None = None) -> int:
         feature_names=list(NUMERIC_FEATURES),
         mean=mean.tolist(),
         std=std.tolist(),
+        use_context_bag=any(
+            bool(r.get("paragraph_context") or r.get("context_new") or r.get("context_old"))
+            for r in train_rows
+        ),
         embed_dim=args.embed_dim,
         hidden_num=args.hidden_num,
         hidden1=args.hidden1,

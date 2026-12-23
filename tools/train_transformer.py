@@ -19,13 +19,14 @@ from transformers import (
 
 from vandalbot.metrics import average_precision, choose_threshold, confusion, summary
 from vandalbot.model import PlattCalibrator
+from vandalbot.transformer import transformer_input_text
 from vandalbot.types import parse_timestamp
 
 BASE = "hfl/chinese-roberta-wwm-ext"
 
 
 class DiffDataset(Dataset):
-    def __init__(self, rows, tokenizer, max_length=256):
+    def __init__(self, rows, tokenizer, max_length=512):
         self.rows = rows
         self.tokenizer = tokenizer
         self.max_length = max_length
@@ -35,10 +36,12 @@ class DiffDataset(Dataset):
 
     def __getitem__(self, i):
         r = self.rows[i]
-        text = (
-            f"{r.get('title','')} [SEP] {r.get('comment','')} [SEP] "
-            f"刪除：{(r.get('removed','') or '')[:1200]} [SEP] "
-            f"新增：{(r.get('added','') or '')[:1200]}"
+        text = transformer_input_text(
+            str(r.get("title", "")),
+            str(r.get("comment", "")),
+            paragraph_context=str(r.get("paragraph_context", "") or ""),
+            removed=str(r.get("removed", "") or ""),
+            added=str(r.get("added", "") or ""),
         )
         enc = self.tokenizer(
             text, truncation=True, max_length=self.max_length,
@@ -80,7 +83,7 @@ def main() -> int:
     ap.add_argument("--epochs", type=int, default=2)
     ap.add_argument("--batch-size", type=int, default=8)
     ap.add_argument("--gradient-accumulation-steps", type=int, default=2)
-    ap.add_argument("--max-length", type=int, default=256)
+    ap.add_argument("--max-length", type=int, default=512)
     ap.add_argument("--lr", type=float, default=2e-5)
     ap.add_argument("--max-train", type=int, default=0)
     ap.add_argument("--freeze-layers", type=int, default=0)

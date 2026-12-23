@@ -1,6 +1,8 @@
 # 訓練、評估與重訓
 
 > **2026-12-22 更新：** 本文主要描述最早的 base-distribution 流程（`data/dataset.jsonl`）。目前部署的模型已改用 production-distribution 資料重訓，新增工具：`tools/build_live_dataset.py`、`tools/build_production_dataset.py`、`tools/split_live_data.py`、`tools/split_production_data.py`。目前部署與比較結果見根目錄 `README.md` 的「目前模型表現」與「與 Automoderator 的比較」。
+>
+> **2026-12-23 更新：** 訓練資料現在加入 `paragraph_context`：以空行切段，保留 diff 所在段落的完整文字，並以 `<DEL>...</DEL>`／`<INS>...</INS>` 標示刪除與新增。DAN 將它放進獨立的 context bag（最多 1,024 tokens），title/comment meta bag 維持 96 tokens；新抓取的資料由 `tools/build_dataset.py` 自動寫入，既有資料可用 `tools/add_paragraph_context.py` 補上。
 
 ## 1. 資料來源
 
@@ -54,7 +56,7 @@ list=recentchanges&rctag=mw-reverted&rcnamespace=0&rcshow=!bot
 - CJK 單字 + CJK bigram（`§` 前綴）；
 - ASCII 詞、數字、標點。
 
-分三個 bag：added、removed、meta（摘要＋標題）。長度上限 220/220/64。
+核心有三個 bag：added、removed、meta（摘要＋標題）；長度上限 220/220/96。若資料含 `paragraph_context`，模型另開一個 context bag（最多 1,024 tokens），不與 meta 混在一起。沒有 context 資料時仍使用原本的三 bag 架構。
 
 ### 2.2 數值特徵（48 維）
 

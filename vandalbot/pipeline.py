@@ -12,7 +12,7 @@ from .config import Config
 from .diff import DiffText, extract_diff
 from .ensemble import EnsembleModel
 from .errors import ModelError
-from .features import FeatureBundle, build_feature_bundle, context_window
+from .features import FeatureBundle, build_feature_bundle, paragraph_context
 from .lta import LtaMatch, LtaMatcher
 from .model import DANModel, PlattCalibrator
 from .thresholds import Thresholds
@@ -38,9 +38,7 @@ def build_bundle(
 ) -> tuple[FeatureBundle, DiffText, LtaMatch]:
     diff = extract_diff(old_text, new_text)
     lta = lta_matcher.match(edit) if lta_matcher else LtaMatch()
-    context = "\n".join(
-        part for part in context_window(old_text, new_text) if part
-    )
+    context = paragraph_context(old_text, new_text)
     bundle = build_feature_bundle(
         edit,
         diff,

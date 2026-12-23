@@ -5,6 +5,8 @@ Architecture
 Three mean-pooled embedding bags (added text, removed text, metadata such as
 the edit summary and title) are concatenated with a dense projection of the
 numeric features, then passed through two ReLU layers and a sigmoid output.
+Models trained on dataset rows with ``paragraph_context`` add a fourth
+mean-pooled context bag for the changed paragraph.
 This is a "deep averaging network" variant: cheap on CPU, robust to the mixed
 traditional/simplified Chinese and wiki markup found on zh.wikipedia, and easy
 to audit.  Gradients are implemented by hand so the project needs only numpy.
@@ -36,6 +38,8 @@ class ModelMeta:
     max_len_added: int = 220
     max_len_removed: int = 220
     max_len_meta: int = 96
+    max_len_context: int = 1024
+    use_context_bag: bool = False
     embed_dim: int = 64
     hidden_num: int = 32
     hidden1: int = 128
@@ -52,6 +56,8 @@ class ModelMeta:
             "max_len_added": self.max_len_added,
             "max_len_removed": self.max_len_removed,
             "max_len_meta": self.max_len_meta,
+            "max_len_context": self.max_len_context,
+            "use_context_bag": self.use_context_bag,
             "embed_dim": self.embed_dim,
             "hidden_num": self.hidden_num,
             "hidden1": self.hidden1,
@@ -106,7 +112,8 @@ class DANModel:
         v = len(vocab)
         f = len(meta.feature_names)
         hn, h1, h2 = meta.hidden_num, meta.hidden1, meta.hidden2
-        hcat = 3 * d + hn
+        bags = 4 if meta.use_context_bag else 3
+        hcat = bags * d + hn
 
         def he(shape: tuple[int, ...], fan_in: int) -> np.ndarray:
             return rng.normal(0.0, math.sqrt(2.0 / max(1, fan_in)), size=shape)
@@ -136,11 +143,12 @@ class DANModel:
         p = self.params
         d = self.meta.embed_dim
         f = len(self.meta.feature_names)
+        bags = 4 if self.meta.use_context_bag else 3
         expected = {
             "E": (self.meta.vocab_size, d),
             "Wn": (f, self.meta.hidden_num),
             "bn": (self.meta.hidden_num,),
-            "W1": (3 * d + self.meta.hidden_num, self.meta.hidden1),
+            "W1": (bags * d + self.meta.hidden_num, self.meta.hidden1),
             "b1": (self.meta.hidden1,),
             "W2": (self.meta.hidden1, self.meta.hidden2),
             "b2": (self.meta.hidden2,),
@@ -169,6 +177,16 @@ class DANModel:
         max_a = max(1, max_a)
         max_r = max(1, max_r)
         max_m = max(1, max_m)
+        use_context = self.meta.use_context_bag
+        max_c = (
+            min(
+                self.meta.max_len_context,
+                max((len(b.context_tokens) for b in bundles), default=0),
+            )
+            if use_context
+            else 0
+        )
+        max_c = max(1, max_c)
 
         n = len(bundles)
         xa = np.zeros((n, max_a), dtype=np.int32)
@@ -177,24 +195,36 @@ class DANModel:
         mr = np.zeros((n, max_r), dtype=bool)
         xm = np.zeros((n, max_m), dtype=np.int32)
         mm = np.zeros((n, max_m), dtype=bool)
+        xc = np.zeros((n, max_c), dtype=np.int32) if use_context else None
+        mc = np.zeros((n, max_c), dtype=bool) if use_context else None
         xn = np.zeros((n, len(self.meta.feature_names)), dtype=np.float64)
         mean = np.asarray(self.meta.mean, dtype=np.float64)
         std = np.asarray(self.meta.std, dtype=np.float64)
         std = np.where(std <= 1e-8, 1.0, std)
 
         for i, bundle in enumerate(bundles):
-            for ids, mask, tokens, limit in (
+            bags = [
                 (xa, ma, bundle.added_tokens, max_a),
                 (xr, mr, bundle.removed_tokens, max_r),
                 (xm, mm, bundle.meta_tokens, max_m),
-            ):
+            ]
+            if use_context:
+                bags.append((xc, mc, bundle.context_tokens, max_c))
+            for ids, mask, tokens, limit in bags:
                 take = tokens[:limit]
                 if take:
                     ids[i, : len(take)] = [self.stoi.get(t, UNK_ID) for t in take]
                     mask[i, : len(take)] = True
             xn[i] = (bundle.numeric - mean) / std
         np.clip(xn, -8.0, 8.0, out=xn)
-        return {"xa": xa, "ma": ma, "xr": xr, "mr": mr, "xm": xm, "mm": mm, "xn": xn}
+        batch = {
+            "xa": xa, "ma": ma, "xr": xr, "mr": mr,
+            "xm": xm, "mm": mm, "xn": xn,
+        }
+        if use_context:
+            batch["xc"] = xc
+            batch["mc"] = mc
+        return batch
 
     # ---------------------------------------------------------------- forward
     def forward(
@@ -218,9 +248,15 @@ class DANModel:
         ha, ca = bag(batch["xa"], batch["ma"])
         hr, cr = bag(batch["xr"], batch["mr"])
         hm, cm = bag(batch["xm"], batch["mm"])
+        hc = cc = None
+        if self.meta.use_context_bag:
+            hc, cc = bag(batch["xc"], batch["mc"])
         hn_pre = batch["xn"] @ p["Wn"] + p["bn"]
         hn = np.maximum(hn_pre, 0.0)
-        h = np.concatenate([ha, hr, hm, hn], axis=1)
+        if self.meta.use_context_bag:
+            h = np.concatenate([ha, hr, hm, hc, hn], axis=1)
+        else:
+            h = np.concatenate([ha, hr, hm, hn], axis=1)
 
         z1 = np.maximum(h @ p["W1"] + p["b1"], 0.0)
         drop1 = np.ones_like(z1)
@@ -241,6 +277,7 @@ class DANModel:
         logit = (z2d @ p["W3"])[:, 0] + p["b3"][0]
         cache = {
             "ha": ha, "ca": ca, "hr": hr, "cr": cr, "hm": hm, "cm": cm,
+            "hc": hc, "cc": cc,
             "hn_pre": hn_pre, "hn": hn, "h": h,
             "z1": z1, "z1d": z1d, "drop1": drop1,
             "z2": z2, "z2d": z2d, "drop2": drop2,
@@ -284,9 +321,18 @@ class DANModel:
 
         dh = dz1_pre @ p["W1"].T
         d = self.meta.embed_dim
-        dha, dhr, dhm, dhn = (
-            dh[:, :d], dh[:, d:2 * d], dh[:, 2 * d:3 * d], dh[:, 3 * d:],
-        )
+        if self.meta.use_context_bag:
+            dha, dhr, dhm, dhc, dhn = (
+                dh[:, :d],
+                dh[:, d:2 * d],
+                dh[:, 2 * d:3 * d],
+                dh[:, 3 * d:4 * d],
+                dh[:, 4 * d:],
+            )
+        else:
+            dha, dhr, dhm, dhn = (
+                dh[:, :d], dh[:, d:2 * d], dh[:, 2 * d:3 * d], dh[:, 3 * d:],
+            )
         dhn_pre = dhn * (cache["hn"] > 0)
         grads["Wn"] = batch["xn"].T @ dhn_pre
         grads["bn"] = dhn_pre.sum(axis=0)
@@ -294,17 +340,19 @@ class DANModel:
         def demb(d_bag: np.ndarray, count: np.ndarray) -> np.ndarray:
             return (d_bag / count)[:, None, :]
 
-        all_ids = np.concatenate(
-            [batch["xa"].reshape(-1), batch["xr"].reshape(-1), batch["xm"].reshape(-1)]
-        )
-        all_vals = np.concatenate(
-            [
-                (demb(dha, cache["ca"]) * batch["ma"][..., None]).reshape(-1, d),
-                (demb(dhr, cache["cr"]) * batch["mr"][..., None]).reshape(-1, d),
-                (demb(dhm, cache["cm"]) * batch["mm"][..., None]).reshape(-1, d),
-            ],
-            axis=0,
-        )
+        id_arrays = [batch["xa"].reshape(-1), batch["xr"].reshape(-1), batch["xm"].reshape(-1)]
+        val_arrays = [
+            (demb(dha, cache["ca"]) * batch["ma"][..., None]).reshape(-1, d),
+            (demb(dhr, cache["cr"]) * batch["mr"][..., None]).reshape(-1, d),
+            (demb(dhm, cache["cm"]) * batch["mm"][..., None]).reshape(-1, d),
+        ]
+        if self.meta.use_context_bag:
+            id_arrays.append(batch["xc"].reshape(-1))
+            val_arrays.append(
+                (demb(dhc, cache["cc"]) * batch["mc"][..., None]).reshape(-1, d)
+            )
+        all_ids = np.concatenate(id_arrays)
+        all_vals = np.concatenate(val_arrays, axis=0)
         grads["E"] = np.zeros_like(p["E"])
         _scatter_add(grads["E"], all_ids, all_vals)
 

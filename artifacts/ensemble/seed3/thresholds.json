@@ -9,11 +9,11 @@
   "test_precision": 0.0,
   "test_recall": 0.0,
   "calibration": {
-    "a": 0.3678943387407557,
-    "b": -0.23508345855396692,
+    "a": 0.40739998335017813,
+    "b": -0.02749167208435722,
     "fitted": true
   },
-  "trained_at": "2026-12-22T05:00:51+00:00",
+  "trained_at": "2026-12-23T14:36:22+00:00",
   "test_after": "custom",
   "model_version": 1
 }

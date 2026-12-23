@@ -32,6 +32,7 @@ from pathlib import Path
 
 from vandalbot.config import AuthConfig, WikiConfig, load_config
 from vandalbot.diff import extract_diff
+from vandalbot.features import paragraph_context
 from vandalbot.types import Edit
 from vandalbot.wiki import MediaWikiClient
 
@@ -322,6 +323,7 @@ def fetch_and_write(
                 "removed_chars": diff.removed_chars,
                 "old_chars": diff.old_chars,
                 "new_chars": diff.new_chars,
+                "paragraph_context": paragraph_context(old_text, new_text),
                 "source": candidate.source,
                 "label": candidate.label,
                 "weight": candidate.weight,

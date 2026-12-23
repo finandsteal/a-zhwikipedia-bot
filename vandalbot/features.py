@@ -119,6 +119,87 @@ def context_window(old_text: str, new_text: str, width: int = 500) -> tuple[str,
     nj = min(len(new_text), len(new_text) - s + width)
     return old_text[oi:oj][:2000], new_text[ni:nj][:2000]
 
+
+def _paragraph_blocks(text: str) -> list[str]:
+    """Split wikitext into paragraphs on blank lines."""
+    if not text:
+        return []
+    blocks: list[str] = []
+    start = 0
+    for match in re.finditer(r"\n\s*\n", text):
+        block = text[start : match.start()].strip()
+        if block:
+            blocks.append(block)
+        start = match.end()
+    block = text[start:].strip()
+    if block:
+        blocks.append(block)
+    return blocks
+
+
+def _annotate_paragraph_pair(old: str, new: str) -> str:
+    """Return old/new paragraph text with changed spans visibly marked."""
+    matcher = difflib.SequenceMatcher(None, old, new, autojunk=False)
+    parts: list[str] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            parts.append(old[i1:i2])
+        elif tag == "delete":
+            parts.append(f"<DEL>{old[i1:i2]}</DEL>")
+        elif tag == "insert":
+            parts.append(f"<INS>{new[j1:j2]}</INS>")
+        else:
+            parts.append(f"<DEL>{old[i1:i2]}</DEL><INS>{new[j1:j2]}</INS>")
+    return "".join(parts)
+
+
+def paragraph_context(old_text: str, new_text: str, max_chars: int = 8000) -> str:
+    """Return changed paragraphs with unchanged text and diff markers.
+
+    Paragraphs are split on blank lines.  Only changed paragraphs are returned;
+    within each one, unchanged text is kept and removed/added spans are wrapped
+    in ``<DEL>...</DEL>`` / ``<INS>...</INS>``.  This gives the model the
+    surrounding prose instead of only the isolated added/removed fragments.
+    """
+    if old_text == new_text:
+        return ""
+    old_blocks = _paragraph_blocks(old_text)
+    new_blocks = _paragraph_blocks(new_text)
+    matcher = difflib.SequenceMatcher(
+        None, old_blocks, new_blocks, autojunk=False
+    )
+    changed: list[str] = []
+    for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+        if tag == "equal":
+            continue
+        if tag == "replace":
+            paired = min(i2 - i1, j2 - j1)
+            for offset in range(paired):
+                changed.append(
+                    _annotate_paragraph_pair(
+                        old_blocks[i1 + offset], new_blocks[j1 + offset]
+                    )
+                )
+            for index in range(i1 + paired, i2):
+                changed.append(f"<DEL>{old_blocks[index]}</DEL>")
+            for index in range(j1 + paired, j2):
+                changed.append(f"<INS>{new_blocks[index]}</INS>")
+        elif tag == "delete":
+            changed.extend(
+                f"<DEL>{old_blocks[index]}</DEL>" for index in range(i1, i2)
+            )
+        elif tag == "insert":
+            changed.extend(
+                f"<INS>{new_blocks[index]}</INS>" for index in range(j1, j2)
+            )
+    text = "\n\n".join(changed)
+    if max_chars and len(text) > max_chars:
+        head = max_chars // 2
+        tail = max_chars - head
+        text = text[:head] + "\n…[段落過長，已截斷]…\n" + text[-tail:]
+    return text
+
+
 def tokenize(text: str, max_len: int = 220) -> list[str]:
     """Tokenize Chinese/ASCII text into chars, words, and CJK bigrams.
 
@@ -279,6 +360,7 @@ class FeatureBundle:
     removed_tokens: list[str]
     meta_tokens: list[str]
     numeric: np.ndarray
+    context_tokens: list[str] = field(default_factory=list)
     rule_flags: tuple[str, ...] = ()
     rule_risk: float = 0.0
     extra: dict[str, float] = field(default_factory=dict)
@@ -293,6 +375,7 @@ def build_feature_bundle(
     max_len_added: int = 220,
     max_len_removed: int = 220,
     max_len_meta: int = 96,
+    max_len_context: int = 1024,
     context: str = "",
 ) -> FeatureBundle:
     rules = compute_rules(edit, diff)
@@ -342,12 +425,13 @@ def build_feature_bundle(
 
     ordered = np.asarray([numeric[name] for name in NUMERIC_FEATURES], dtype=np.float32)
 
-    meta_text = f"{edit.comment} {edit.title} {context}"
+    meta_text = f"{edit.comment} {edit.title}"
     return FeatureBundle(
         added_tokens=tokenize(diff.added, max_len_added),
         removed_tokens=tokenize(diff.removed, max_len_removed),
         meta_tokens=tokenize(meta_text, max_len_meta),
         numeric=ordered,
+        context_tokens=tokenize(context, max_len_context),
         rule_flags=rules.flags,
         rule_risk=rules.risk,
     )

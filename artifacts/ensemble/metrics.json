@@ -1,6 +1,6 @@
 {
   "dataset": {
-    "path": "data/splits_prod_big/train.jsonl + data/splits_prod_big/val_prod.jsonl + data/splits_prod_big/test_prod.jsonl",
+    "path": "data/splits_ctx_big/train.jsonl + data/splits_ctx_big/val_prod.jsonl + data/splits_ctx_big/test_prod.jsonl",
     "rows": 25500,
     "positives": 5293,
     "sources": {
@@ -47,10 +47,10 @@
     "f1": 0.0,
     "false_positive_rate": 0.0,
     "threshold": 0.995,
-    "average_precision": 0.5454915730481158,
-    "roc_auc": 0.8129228964312998,
-    "brier": 0.14259107591618106,
-    "ece": 0.17322960227299938,
+    "average_precision": 0.5417923791129325,
+    "roc_auc": 0.8073024664411219,
+    "brier": 0.14541783675488176,
+    "ece": 0.17878621094091798,
     "n": 1009,
     "positives": 176.0,
     "negatives": 833.0
@@ -65,10 +65,10 @@
     "f1": 0.0,
     "false_positive_rate": 0.0,
     "threshold": 0.995,
-    "average_precision": 0.42715465761818505,
-    "roc_auc": 0.7679668983248302,
-    "brier": 0.17707238818510165,
-    "ece": 0.23237319457556685,
+    "average_precision": 0.4584406129256776,
+    "roc_auc": 0.7769091712529627,
+    "brier": 0.1754985367715463,
+    "ece": 0.23100390143166638,
     "n": 958,
     "positives": 155.0,
     "negatives": 803.0
@@ -85,7 +85,7 @@
     "recall": 0.022727272727272728,
     "f1": 0.044444444444444446,
     "false_positive_rate": 0.0,
-    "threshold": 0.9152888363068736,
+    "threshold": 0.9073945011051651,
     "ready": false
   },
   "review_chosen_on_val": {
@@ -97,15 +97,15 @@
     "recall": 0.022727272727272728,
     "f1": 0.044444444444444446,
     "false_positive_rate": 0.0,
-    "threshold": 0.9152888363068736,
+    "threshold": 0.9073945011051651,
     "ready": false
   },
   "auto": 0.995,
   "review": 0.5,
   "ready": false,
-  "average_precision": 0.42715465761818505,
-  "roc_auc": 0.7679668983248302,
-  "brier_test": 0.17707238818510165,
-  "ece_test": 0.23237319457556685,
-  "trained_at": "2026-12-22T05:16:38+00:00"
+  "average_precision": 0.4584406129256776,
+  "roc_auc": 0.7769091712529627,
+  "brier_test": 0.1754985367715463,
+  "ece_test": 0.23100390143166638,
+  "trained_at": "2026-12-23T14:38:11+00:00"
 }

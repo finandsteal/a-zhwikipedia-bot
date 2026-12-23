@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from vandalbot.diff import extract_diff, strip_wiki_markup, truncate_middle
+from vandalbot.features import paragraph_context
 from vandalbot.metrics import (
     average_precision,
     choose_threshold,
@@ -46,6 +47,35 @@ class DiffTests(unittest.TestCase):
         stripped = strip_wiki_markup(text, 100)
         self.assertIn("label", stripped)
         self.assertNotIn("<ref>", stripped)
+
+
+class ParagraphContextTests(unittest.TestCase):
+    def test_keeps_unchanged_paragraph_text_and_marks_change(self) -> None:
+        old = "First.\n\nStable lead. Old word stays. Stable tail.\n\nLast."
+        new = "First.\n\nStable lead. New word stays. Stable tail.\n\nLast."
+        context = paragraph_context(old, new)
+        self.assertIn("Stable lead.", context)
+        self.assertIn("Stable tail.", context)
+        self.assertIn("<DEL>Old</DEL>", context)
+        self.assertIn("<INS>New</INS>", context)
+        self.assertNotIn("First.", context)
+        self.assertNotIn("Last.", context)
+
+    def test_inserted_paragraph_is_marked(self) -> None:
+        old = "Keep.\n\nExisting."
+        new = "Keep.\n\nInserted paragraph.\n\nExisting."
+        context = paragraph_context(old, new)
+        self.assertIn("<INS>Inserted paragraph.</INS>", context)
+        self.assertNotIn("Keep.", context)
+
+    def test_deleted_paragraph_is_marked(self) -> None:
+        old = "Keep.\n\nRemoved paragraph.\n\nExisting."
+        new = "Keep.\n\nExisting."
+        context = paragraph_context(old, new)
+        self.assertIn("<DEL>Removed paragraph.</DEL>", context)
+
+    def test_identical_text_has_no_context(self) -> None:
+        self.assertEqual(paragraph_context("Same", "Same"), "")
 
 
 class MetricTests(unittest.TestCase):

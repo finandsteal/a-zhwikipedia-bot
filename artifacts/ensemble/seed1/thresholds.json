@@ -4,16 +4,16 @@
   "ready": false,
   "target_precision": 0.99,
   "min_recall": 0.1,
-  "val_precision": 0.625,
-  "val_recall": 0.022222222222222223,
+  "val_precision": 0.5555555555555556,
+  "val_recall": 0.044444444444444446,
   "test_precision": 0.0,
   "test_recall": 0.0,
   "calibration": {
-    "a": 0.5690673408822716,
-    "b": -0.20696365170033246,
+    "a": 0.6181111030723209,
+    "b": -0.20870665170935607,
     "fitted": true
   },
-  "trained_at": "2026-12-22T05:00:16+00:00",
+  "trained_at": "2026-12-23T14:27:18+00:00",
   "test_after": "custom",
   "model_version": 1
 }

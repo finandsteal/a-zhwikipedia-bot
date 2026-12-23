@@ -35,7 +35,7 @@ zh.wikipedia API
                     └────────────► SQLite / audit.jsonl / dashboard.md
 ```
 
-- **模型**：三路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題）＋ 數值特徵 → 兩層 ReLU → sigmoid。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。部署採用 **4 模型 production-distribution DAN 機率平均 ensemble**（`kind = "ensemble"`）。
+- **模型**：四路 mean-pooling embedding（新增文字、刪除文字、摘要＋標題、完整變更段落 context）＋ 數值特徵 → 兩層 ReLU → sigmoid。變更段落以空行切段，保留段落內未變更文字，並用 `<DEL>...</DEL>`／`<INS>...</INS>` 標記刪除與新增；context 使用獨立 1,024-token bag（title/comment meta bag 維持 96 tokens）。手寫反向傳播，只需 `numpy`，不需要 GPU 或 PyTorch。部署採用 4 個 context-bag DAN 成員的機率平均 ensemble（`kind = "ensemble"`）。
 - **標籤**：[[WP:VIP]] 存檔中「已封禁/已鎖定」且附 diff 的提報（高精度、量少）＋ 帶 `mw-reverted` 標籤的編輯（量大、較吵）。負樣本為存活至少 3 天的隨機主命名空間編輯。
 - **回退方式**：預設 `revert_method = "undo"`（`action=edit` + `baserevid`，需要 `edit` 權限）；若之後取得 `rollback` 權限，可切回 `"rollback"`。
 - **LTA**：從〈[持續出沒的破壞者](https://zh.wikipedia.org/wiki/Wikipedia:%E6%8C%81%E7%BB%AD%E5%87%BA%E6%B2%A1%E7%9A%84%E7%A0%B4%E5%9D%8F%E8%80%85)〉整理出**窄範圍**的觀察規則；命中只提高人工複核優先級，**不單獨構成回退理由**。
@@ -78,7 +78,7 @@ python -m tools.annotate --data reports/review_queue.jsonl --port 8765
 
 `make once` 會讀取真實最近更改、抓取修訂、評分、把「本來會回退」的編輯寫入 `reports/audit.jsonl` 與 `reports/review_queue.jsonl`，但**不會寫入維基百科**。
 
-> 上面是原本的 base-distribution 快速流程；2026-12-22 起的部署模型改用 production-distribution 重訓（`tools/build_live_dataset.py`、`tools/build_production_dataset.py`、`tools/split_production_data.py`），結果見「目前模型表現」。
+> 上面是原本的 base-distribution 快速流程；2026-12-22 起改用 production-distribution 重訓（`tools/build_live_dataset.py`、`tools/build_production_dataset.py`、`tools/split_production_data.py`），2026-12-23 再加入變更段落 context（`tools/add_paragraph_context.py`），結果見「目前模型表現」。
 
 ## Cascade（預設開啟）
 
@@ -107,31 +107,32 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 - GBDT 只保留作研究，不要拿去自動回退
 - 詳細除錯：[docs/GBDT.md](docs/GBDT.md)
 
-## 目前模型表現（2026-12-22 重訓後）
+## 目前模型表現（2026-12-23 重訓後）
 
-目前部署的 `artifacts/ensemble/` 是 **4 個 DAN 成員的機率平均**，已用 production-distribution 資料重訓：
+目前部署的 `artifacts/ensemble/` 是 **4 個 context-bag DAN 成員的機率平均**，已用 production-distribution 資料重訓。這版把 diff 所在段落的完整文字（以空行切段）當作獨立 context 輸入，並以 `<DEL>...</DEL>`／`<INS>...</INS>` 標記刪除與新增；title/comment 的 meta bag 維持 96 tokens，context bag 最多 1,024 tokens。
 
 - 基礎資料：4,890 筆（VIP、`mw-reverted`、隨機負樣本）。
 - production-like 資料：從 recent changes 抽取的 23 個日期、19,223 筆由非 trusted groups 帳號（主要為臨時/新帳號）產生的編輯。標籤為 `mw-reverted`，或由另一位使用者對該修訂做的 `mw-manual-revert` / `mw-undo` / `mw-rollback`；只有本人回退的列排除。2026-12-13 與 2026-12-16 留作 validation/test，其餘 17,256 筆加入訓練。
 - live 訓練資料：2026-12-18–20 實際由機器人評分的 1,387 筆 live 候選。
 - 最終訓練 **23,533 筆**。模型選模使用 2026-12-13 production validation 與 live validation；ensemble 門檻以 2026-12-13 production validation 選出。
+- 段落 context：由 old/new revision 內容計算；既有資料可用 `tools/add_paragraph_context.py` 補上，新抓取的資料由 `tools/build_dataset.py` 直接寫入 `paragraph_context`。
 
 以下排名指標限制在 Automoderator 有回傳 Lift Wing 分數的共同列：
 
 | 留出測試集 | 筆數（正） | test AP | test ROC-AUC |
 |---|---:|---:|---:|
-| production 2026-12-16 | 939 (155) | **0.4272** | **0.7623** |
-| production 2026-12-17（額外留出） | 886 (89) | **0.3617** | **0.6563** |
-| live 2026-12-21–22 | 923 (49) | 0.1094 | **0.7040** |
+| production 2026-12-16 | 939 (155) | **0.4584** | **0.7715** |
+| production 2026-12-17（額外留出） | 886 (89) | **0.3689** | **0.6715** |
+| live 2026-12-21–22 | 923 (49) | 0.1282 | **0.7118** |
 
-- 相對於重訓前的 6 成員 ensemble，2026-12-16 的 AP 由 0.1766 提升到 0.4272、AUC 由 0.4659 提升到 0.7623；2026-12-17 的 AP 也由 0.1533 提升到 0.3617。這些是較成熟的 production holdout，比舊 base holdout 更接近實際候選流。
-- 最新 live 區塊的標籤較新、尚未成熟，AP 仍低（同一批 AutoModerator 為 0.1622）；但在較成熟的 production holdouts，新模型已高於 AutoModerator（見下一節）。
-- 嚴格依 `precision ≥ 0.99 / recall ≥ 0.10` 的標準仍是 **`ready=false`**：validation 可選到 precision 1.0 的門檻 `0.915`，但 recall 只有 0.0227。2026-12-23 使用者已明確接受這個高精度取捨；因為觀察到誤判，部署改用更嚴格的 `auto_threshold=0.936`（仍保留 `allow_unready_model=true`）。`trial_mode=true` 不變，自動回退只會在 canary 頁面發生，其他高分候選仍送 review。
-- 本專案也用本機 CUDA 訓練了 `hfl/chinese-roberta-wwm-ext`（3 epochs）。Transformer 單獨在 2026-12-16 的 AP 0.3712、AUC 0.7411；與 4-DAN ensemble 以 0.5/0.5 混合後，2026-12-16 AP 0.4278 / AUC 0.7882、2026-12-17 AP 0.4114 / AUC 0.6796、live AP 0.1567 / AUC 0.7333。目前未切換部署，因為需要 PyTorch、較大模型檔與 CPU 推論成本。詳見 [docs/TRANSFORMER.md](docs/TRANSFORMER.md) 與 `artifacts/production_comparison.json`。
+- 與前版 4-DAN（2026-12-22）相比，同一批共同列上 AP 由 0.4272→0.4584（2026-12-16）、0.3617→0.3689（2026-12-17）、0.1094→0.1282（live），AUC 也全部提升。這些是較成熟的 production holdout，比舊 base holdout 更接近實際候選流。
+- 最新 live 區塊的標籤較新、尚未成熟；本版 AP 0.1282 仍低於 AutoModerator 的 0.1622，但已高於前版 0.1094，AUC 0.7118 則高於 AutoModerator 的 0.6942。在較成熟的 production holdouts，新模型明顯高於 AutoModerator（見下一節）。
+- 嚴格依 `precision ≥ 0.99 / recall ≥ 0.10` 的標準仍是 **`ready=false`**：validation 可選到 precision 1.0 的門檻約 `0.907`，但 recall 只有 0.0227。部署仍以 `allow_unready_model=true` + `auto_threshold=0.936` + `trial_mode=true` 運作；新模型在 0.936 的 holdout 結果是 2026-12-16 1 TP / 0 FP、2026-12-17 1 TP / 0 FP、live 0 TP / 1 FP。若不能接受這個 live FP，門檻需再提高（但幾乎不會有自動回退）。
+- 2026-12-22 的前版 CUDA transformer 實驗（單獨 AP 0.3712 / AUC 0.7411；與前版 4-DAN 混合後 2026-12-16 AP 0.4278 / AUC 0.7882、2026-12-17 AP 0.4114、live AP 0.1567）未包含這版的 context 特徵，也未重新部署；2026-12-23 起 transformer 的訓練與推論輸入也改為變更段落格式。詳見 [docs/TRANSFORMER.md](docs/TRANSFORMER.md)。完整新舊比較見 `artifacts/context_comparison.json`，前版見 `artifacts/production_comparison.json`。
 
 ## 舊模型與歷史實驗（重訓前）
 
-> 以下保留重訓前的舊模型結果與實驗紀錄；現行模型以「目前模型表現（2026-12-22 重訓後）」為準。
+> 以下保留重訓前的舊模型結果與實驗紀錄；現行模型以「目前模型表現（2026-12-23 重訓後）」為準。
 
 ### 舊模型表現
 
@@ -175,21 +176,21 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 zh.wikipedia 的 Automoderator 目前啟用 Wikimedia 的 **Revert Risk 多語言模型**（`MediaWiki:AutoModeratorMultilingualConfig.json`：`EnableMultilingual = true`、`EnableLanguageAgnostic = false`、門檻 `0.995`；語言無關的舊設定門檻為 `0.99`，目前未啟用）。本節比較的是**評分模型**，不是整個機器人的實際動作。
 
-### 生產分佈比較（2026-12-22 重訓後）
+### 生產分佈比較（2026-12-23 重訓後）
 
 下表只計入 AutoModerator 有回傳 Lift Wing 分數的共同列：
 
-| 留出測試集 | 新 4-DAN AP / AUC | AutoModerator AP / AUC | 舊 6-DAN AP / AUC |
+| 留出測試集 | context 4-DAN AP / AUC | AutoModerator AP / AUC | 前版 4-DAN AP / AUC |
 |---|---:|---:|---:|
-| production 2026-12-16 | **0.4272 / 0.7623** | 0.3151 / 0.7097 | 0.1766 / 0.4659 |
-| production 2026-12-17 | **0.3617 / 0.6563** | 0.2097 / 0.6329 | 0.1533 / 0.5413 |
-| live 2026-12-21–22 | 0.1094 / **0.7040** | **0.1622** / 0.6942 | 0.0765 / 0.5701 |
+| production 2026-12-16 | **0.4584 / 0.7715** | 0.3151 / 0.7097 | 0.4272 / 0.7623 |
+| production 2026-12-17 | **0.3689 / 0.6715** | 0.2097 / 0.6329 | 0.3617 / 0.6563 |
+| live 2026-12-21–22 | 0.1282 / **0.7118** | **0.1622** / 0.6942 | 0.1094 / 0.7040 |
 
-- 在較成熟的 production holdouts，本專案的新模型明顯優於 AutoModerator 與舊模型；在最新的 live 標籤上，AutoModerator 的 AP 仍較高。後者可能同時反映標籤成熟度、日期差異與模型差異，不能當成穩定的 production 結論。
+- 在較成熟的 production holdouts，本專案的 context 模型明顯優於 AutoModerator 與前版；在最新的 live 標籤上，AutoModerator 的 AP 仍較高（0.1622 vs 0.1282），但本版 AP 與 AUC 都已高於前版。後者可能同時反映標籤成熟度、日期差異與模型差異，不能當成穩定的 production 結論。
 - AutoModerator 的設定門檻 `0.995` 在這三批測試中都沒有產生回退；本專案目前以 `allow_unready_model=true` 的高精度 override 門檻 `0.936`（trial/canary）運作。因此這仍是 ranking 比較，不是實際動作的 A/B。
-- 如果把本機 CUDA 訓練的 transformer 混合進來，ranking 可再提升：production 2026-12-16 AP 0.4278、2026-12-17 AP 0.4114、live AP 0.1567；但模型與 runtime 較重，這次未部署。
+- 前版 4-DAN 與本機 CUDA transformer 的混合實驗（基於舊輸入）曾把 ranking 再提升；這版尚未重新訓練 transformer，因此目前不把它計入部署。
 - 真正的線上 A/B 需要把真人編輯隨機分派並修改 Automoderator 設定，需社群/BRFA 同意；目前不應由工具帳號自行做。
-- 標籤是弱標籤（`mw-reverted` 或手動回退；存活編輯作負樣本），Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有安全閘門。完整數字與 operating point 見 `artifacts/production_comparison.json`。
+- 標籤是弱標籤（`mw-reverted` 或手動回退；存活編輯作負樣本），Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有安全閘門。完整數字與 operating point 見 `artifacts/context_comparison.json`；前版實驗見 `artifacts/production_comparison.json`。
 
 ### 重訓前的歷史
 
@@ -290,7 +291,8 @@ tools/
   build_tempnew.py 建立「所有被回退的臨時/新帳號」實驗資料集
   compare_variants.py 比較 baseline 與 temp/new 變體
   stability.py     多時間切點、bootstrap、門檻掃描
-  build_dataset.py 建立 diff 資料集（可續傳、平行唯讀抓取）
+  build_dataset.py 建立 diff 資料集（可續傳、平行唯讀抓取；含 `paragraph_context`）
+  add_paragraph_context.py 為既有資料集補上變更段落的 `<DEL>`/`<INS>` context
   build_live_dataset.py 把 bot 的 live 候選流轉成有標籤的資料集
   build_production_dataset.py 收集非 trusted groups 的 production-like 編輯
   split_live_data.py / split_production_data.py 建立 chronological splits
