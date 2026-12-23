@@ -159,7 +159,7 @@
     "Metrics are computed on the rows with a RevertRisk score (common coverage).",
     "The 2026-12-21/22 live labels are newer and less mature than the production holdouts.",
     "The 0.915 operating point for new_ensemble is selected on the 2026-12-13 production validation split at precision 1.0 (recall 0.0227).",
-    "The deployed ensemble has ready=false under the configured 0.99 precision / 0.10 recall criterion; threshold 0.915 shown above is the validation-selected high-precision point.",
+    "The ensemble keeps ready=false under the strict 0.99 precision / 0.10 recall criterion; the deployed config enables a supervised canary override at the validation-selected high-precision threshold 0.915.",
     "The GPU transformer is an offline experiment and is not part of the deployed CPU ensemble."
   ]
 }

@@ -126,7 +126,7 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 
 - 相對於重訓前的 6 成員 ensemble，2026-12-16 的 AP 由 0.1766 提升到 0.4272、AUC 由 0.4659 提升到 0.7623；2026-12-17 的 AP 也由 0.1533 提升到 0.3617。這些是較成熟的 production holdout，比舊 base holdout 更接近實際候選流。
 - 最新 live 區塊的標籤較新、尚未成熟，AP 仍低（同一批 AutoModerator 為 0.1622）；但在較成熟的 production holdouts，新模型已高於 AutoModerator（見下一節）。
-- 依目前 `precision ≥ 0.99 / recall ≥ 0.10` 的標準仍是 **`ready=false`**：validation 可選到 precision 1.0 的門檻 `0.915`，但 recall 只有 0.0227。`trial_mode=true` 保留，daemon 現在只會把高分候選送入 review，不會執行自動回退；若要恢復 canary 自動回退，需要重新決定門檻與 recall 取捨。
+- 嚴格依 `precision ≥ 0.99 / recall ≥ 0.10` 的標準仍是 **`ready=false`**：validation 可選到 precision 1.0 的門檻 `0.915`，但 recall 只有 0.0227。2026-12-23 使用者已明確接受這個高精度取捨，因此 config 以 `allow_unready_model=true` + `auto_threshold=0.9153` 啟用 supervised canary override；`trial_mode=true` 不變，自動回退只會在 canary 頁面發生，其他高分候選仍送 review。
 - 本專案也用本機 CUDA 訓練了 `hfl/chinese-roberta-wwm-ext`（3 epochs）。Transformer 單獨在 2026-12-16 的 AP 0.3712、AUC 0.7411；與 4-DAN ensemble 以 0.5/0.5 混合後，2026-12-16 AP 0.4278 / AUC 0.7882、2026-12-17 AP 0.4114 / AUC 0.6796、live AP 0.1567 / AUC 0.7333。目前未切換部署，因為需要 PyTorch、較大模型檔與 CPU 推論成本。詳見 [docs/TRANSFORMER.md](docs/TRANSFORMER.md) 與 `artifacts/production_comparison.json`。
 
 ## 舊模型與歷史實驗（重訓前）
@@ -186,7 +186,7 @@ zh.wikipedia 的 Automoderator 目前啟用 Wikimedia 的 **Revert Risk 多語�
 | live 2026-12-21–22 | 0.1094 / **0.7040** | **0.1622** / 0.6942 | 0.0765 / 0.5701 |
 
 - 在較成熟的 production holdouts，本專案的新模型明顯優於 AutoModerator 與舊模型；在最新的 live 標籤上，AutoModerator 的 AP 仍較高。後者可能同時反映標籤成熟度、日期差異與模型差異，不能當成穩定的 production 結論。
-- AutoModerator 的設定門檻 `0.995` 在這三批測試中都沒有產生回退；本專案也因 `ready=false` 未啟用自動門檻。因此這仍是離線 ranking 比較，不是實際動作的 A/B。
+- AutoModerator 的設定門檻 `0.995` 在這三批測試中都沒有產生回退；本專案目前以 `allow_unready_model=true` 的高精度 override 門檻 `0.9153`（trial/canary）運作。因此這仍是 ranking 比較，不是實際動作的 A/B。
 - 如果把本機 CUDA 訓練的 transformer 混合進來，ranking 可再提升：production 2026-12-16 AP 0.4278、2026-12-17 AP 0.4114、live AP 0.1567；但模型與 runtime 較重，這次未部署。
 - 真正的線上 A/B 需要把真人編輯隨機分派並修改 Automoderator 設定，需社群/BRFA 同意；目前不應由工具帳號自行做。
 - 標籤是弱標籤（`mw-reverted` 或手動回退；存活編輯作負樣本），Automoderator 另有新頁面、bot、使用者權限等略過規則，本專案也有安全閘門。完整數字與 operating point 見 `artifacts/production_comparison.json`。
