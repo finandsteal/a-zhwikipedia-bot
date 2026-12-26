@@ -2,7 +2,8 @@
 
 Reports live on a talk page.  Each report section contains a diff link and a
 resolved tag such as ``{{User:BSROrMaybeBot/template:yes}}`` (``誤報確定``) or
-``{{User:BSROrMaybeBot/template:no}}`` (``並非誤報``).  The parser is
+``{{User:BSROrMaybeBot/template:no}}`` (``並非誤報``).  Short aliases such as
+``{{/yes}}`` and ``{{/no}}`` are accepted too.  The parser is
 intentionally small and dependency-free so its rules can be unit-tested.
 """
 
@@ -47,6 +48,8 @@ def _template_aliases(title: str) -> set[str]:
         aliases.add(rest)
         if "/" in rest:
             aliases.add("/" + rest.split("/", 1)[1])
+        if ":" in rest:
+            aliases.add("/" + rest.rsplit(":", 1)[1])
     return aliases
 
 

@@ -350,8 +350,8 @@ bash toolforge/start.sh
 `config/config.toml` 的 `[feedback]` 開啟後，Toolforge 的 `monthly-retrain` job 每月會從
 `User talk:BSROrMaybeBot` 收集 extendedconfirmed（或 sysop）使用者對誤判回報加上的標記：
 
-- `{{User:BSROrMaybeBot/template:yes}}`：誤報確定 → 該修訂是善意編輯（label 0）
-- `{{User:BSROrMaybeBot/template:no}}`：並非誤報 → 該修訂是破壞（label 1）
+- `{{User:BSROrMaybeBot/template:yes}}`：誤報確定 → 該修訂是善意編輯（label 0）；也接受 `{{/template:yes}}`、`{{/yes}}`
+- `{{User:BSROrMaybeBot/template:no}}`：並非誤報 → 該修訂是破壞（label 1）；也接受 `{{/template:no}}`、`{{/no}}`
 
 ### 如何標記
 

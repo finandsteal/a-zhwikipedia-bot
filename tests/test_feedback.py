@@ -96,6 +96,18 @@ class FeedbackParserTests(unittest.TestCase):
         )
         self.assertEqual([(t.revid, t.kind) for t in tags], [(42, "no")])
 
+    def test_short_relative_aliases(self) -> None:
+        tags = parse_feedback_tags(
+            "== Yes ==\n[[Special:Diff/43]] {{/yes}}\n"
+            "== No ==\n[[Special:Diff/44]] {{/no}}",
+            yes_template="User:BSROrMaybeBot/template:yes",
+            no_template="User:BSROrMaybeBot/template:no",
+        )
+        self.assertEqual(
+            {(t.revid, t.kind) for t in tags},
+            {(43, "yes"), (44, "no")},
+        )
+
     def test_extract_revision_ids_dedupes(self) -> None:
         text = (
             "[[Special:Diff/123]] "
