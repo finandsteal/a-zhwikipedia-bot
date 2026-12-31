@@ -46,7 +46,7 @@
     "recall": 0.005681818181818182,
     "f1": 0.01129943502824859,
     "false_positive_rate": 0.0,
-    "threshold": 0.936,
+    "threshold": 0.97,
     "average_precision": 0.5417923791129325,
     "roc_auc": 0.8073024664411219,
     "brier": 0.14541783675488176,
@@ -56,15 +56,15 @@
     "negatives": 833.0
   },
   "test": {
-    "tp": 1.0,
+    "tp": 0.0,
     "fp": 0.0,
-    "fn": 154.0,
+    "fn": 155.0,
     "tn": 803.0,
-    "precision": 1.0,
-    "recall": 0.0064516129032258064,
-    "f1": 0.012820512820512822,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
     "false_positive_rate": 0.0,
-    "threshold": 0.936,
+    "threshold": 0.97,
     "average_precision": 0.4584406129256776,
     "roc_auc": 0.7769091712529627,
     "brier": 0.1754985367715463,
@@ -100,7 +100,7 @@
     "threshold": 0.9073945011051651,
     "ready": false
   },
-  "auto": 0.936,
+  "auto": 0.97,
   "review": 0.5,
   "ready": true,
   "average_precision": 0.4584406129256776,
@@ -110,5 +110,5 @@
   "trained_at": "2026-12-23T14:38:11+00:00",
   "operator_ready": true,
   "operator_ready_at": "2026-12-23",
-  "operator_ready_note": "manual readiness decision; strict validation recall is below min_recall"
+  "operator_ready_note": "manual readiness decision; auto threshold raised to 0.97"
 }

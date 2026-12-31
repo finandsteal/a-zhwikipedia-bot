@@ -24,11 +24,11 @@
         "context_ensemble": {
           "average_precision": 0.4584406129256776,
           "roc_auc": 0.771502633311389,
-          "operating_point_0_936": {
-            "threshold": 0.936,
-            "precision": 1.0,
-            "recall": 0.0064516129032258064,
-            "tp": 1,
+          "operating_point_0_97": {
+            "threshold": 0.97,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
             "fp": 0
           }
         },
@@ -58,11 +58,11 @@
         "context_ensemble": {
           "average_precision": 0.36885455155162356,
           "roc_auc": 0.6714505237336642,
-          "operating_point_0_936": {
-            "threshold": 0.936,
-            "precision": 1.0,
-            "recall": 0.011235955056179775,
-            "tp": 1,
+          "operating_point_0_97": {
+            "threshold": 0.97,
+            "precision": 0.0,
+            "recall": 0.0,
+            "tp": 0,
             "fp": 0
           }
         },
@@ -92,12 +92,12 @@
         "context_ensemble": {
           "average_precision": 0.12815729012917818,
           "roc_auc": 0.7118105823565124,
-          "operating_point_0_936": {
-            "threshold": 0.936,
+          "operating_point_0_97": {
+            "threshold": 0.97,
             "precision": 0.0,
             "recall": 0.0,
             "tp": 0,
-            "fp": 1
+            "fp": 0
           }
         },
         "previous_4dan": {
@@ -120,8 +120,8 @@
   },
   "notes": [
     "Metrics use rows with a RevertRisk multilingual score (common coverage).",
-    "The ensemble's strict validation selection remains ready=false, but the operator manually set thresholds.ready=true with auto=0.936 in trial/canary mode.",
-    "At 0.936 the context ensemble produces 1 TP / 0 FP on 2026-12-16, 1 TP / 0 FP on 2026-12-17, and 0 TP / 1 FP on the 2026-12-21/22 live labels.",
+    "The ensemble's strict validation selection remains ready=false, but the operator manually set thresholds.ready=true with auto=0.97 in trial/canary mode.",
+    "At 0.97 the context ensemble produces 0 TP / 0 FP on all three test sets.",
     "Previous 4-DAN values are from artifacts/production_comparison.json."
   ]
 }
