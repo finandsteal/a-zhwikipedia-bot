@@ -137,6 +137,10 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 `reports/ab_shadow.jsonl`，包含兩邊的 score/logit、threshold、`primary_action`、
 `ab_ready`、`ab_above_threshold` 等欄位，供之後做配對分析。
 
+`ab_above_threshold` 預設使用 baseline 自己的 `thresholds.json` auto；目前舊 production
+baseline 是 `auto=0.995 / ready=false`。若想和現行模型用同一個 operating point 比較，
+可在 `[ab_test]` 設 `auto_threshold = 0.95`；log 內仍保留原始分數，可離線掃描門檻。
+
 - 目前 baseline 是 `artifacts/ensemble_previous`，即 commit `e1b27ec` 的上一版 production
   ensemble（無 context）。這個目錄不進 git，需用
   `python -m tools.materialize_old_ensemble --commit e1b27ec --out artifacts/ensemble_previous`

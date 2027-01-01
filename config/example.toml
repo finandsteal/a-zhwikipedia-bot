@@ -141,4 +141,5 @@ path = "artifacts/model.npz"
 vocab_path = "artifacts/vocab.json"
 meta_path = "artifacts/feature_meta.json"
 thresholds_path = "artifacts/thresholds.json"
+# auto_threshold = 0.95  # compare at the same operating point
 log_file = "reports/ab_shadow.jsonl"
