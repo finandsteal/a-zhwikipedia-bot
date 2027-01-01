@@ -34,7 +34,7 @@ trial_mode = true             # writes only on canary pages/users
 namespaces = [0]
 
 review_threshold = 0.50
-# The deployed ensemble now carries ready=true and auto=0.936 in thresholds.json.
+# The deployed ensemble now carries ready=true and auto=0.97 in thresholds.json.
 target_precision = 0.99
 min_recall = 0.10
 allow_unready_model = false
@@ -48,6 +48,10 @@ max_reverts_per_user_page = 1
 per_user_cooldown_seconds = 900
 per_page_cooldown_seconds = 900
 max_consecutive_errors = 3
+edit_count_filter = true      # ClueBot-style edit-count/warning-ratio filter
+edit_count_threshold = 50
+warning_ratio_threshold = 0.10
+warning_ratio_window_seconds = 2592000
 
 warn = false
 warn_mode = "none"            # none | plain | template

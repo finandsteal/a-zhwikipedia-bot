@@ -75,6 +75,7 @@ class VandalBotDaemon:
         )
         self.consecutive_errors = 0
         self._group_cache: dict[str, tuple[str, ...]] = {}
+        self._edit_count_cache: dict[str, int | None] = {}
         self.store = Store(config.resolve(config.report.db_path))
         self.client = MediaWikiClient(
             config.wiki,
@@ -259,7 +260,11 @@ class VandalBotDaemon:
     def _attach_user_groups(self, edits: list[Edit]) -> list[Edit]:
         """Fetch MediaWiki groups once per user, then fail closed on errors."""
         users = list(dict.fromkeys(e.user for e in edits if e.user))
-        missing = [u for u in users if u not in self._group_cache]
+        missing = [
+            u
+            for u in users
+            if u not in self._group_cache or u not in self._edit_count_cache
+        ]
         if missing:
             try:
                 infos = self.client.get_user_info(missing)
@@ -274,14 +279,18 @@ class VandalBotDaemon:
                 info = infos.get(user) or by_norm.get(user.replace("_", " ").casefold())
                 if info is not None:
                     self._group_cache[user] = tuple(info.get("groups", []) or ())
+                    count = info.get("editcount")
+                    self._edit_count_cache[user] = int(count) if count is not None else None
         out: list[Edit] = []
         for edit in edits:
             groups = self._group_cache.get(edit.user)
+            edit_count = self._edit_count_cache.get(edit.user)
             out.append(
                 replace(
                     edit,
                     groups=groups or (),
                     groups_known=groups is not None,
+                    user_edit_count=edit_count,
                 )
             )
         return out

@@ -78,6 +78,13 @@ class PolicyConfig:
     per_page_cooldown_seconds: int = 900
     max_consecutive_errors: int = 3
 
+    # ClueBot NG-style post-processing filter: established editors with a low
+    # warning ratio are reviewed instead of auto-reverted.
+    edit_count_filter: bool = True
+    edit_count_threshold: int = 50
+    warning_ratio_threshold: float = 0.10
+    warning_ratio_window_seconds: int = 30 * 86_400
+
     warn: bool = False
     # none | plain | template
     warn_mode: str = "none"
@@ -252,6 +259,12 @@ class Config:
                 "policy.auto_threshold is set while allow_unready_model is false; "
                 "set allow_unready_model=true only for a supervised experiment"
             )
+        if self.policy.edit_count_threshold < 0:
+            raise ConfigError("policy.edit_count_threshold must be >= 0")
+        if not 0.0 <= self.policy.warning_ratio_threshold <= 1.0:
+            raise ConfigError("policy.warning_ratio_threshold must be between 0 and 1")
+        if self.policy.warning_ratio_window_seconds < 0:
+            raise ConfigError("policy.warning_ratio_window_seconds must be >= 0")
         if self.feedback.yes_label not in {"bad", "good"}:
             raise ConfigError("feedback.yes_label must be bad or good")
         if self.feedback.no_label not in {"bad", "good"}:

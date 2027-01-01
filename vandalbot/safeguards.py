@@ -186,6 +186,19 @@ class DecisionEngine:
         if lta.matched and score < auto + policy.lta_score_margin:
             return result("review", "lta_score_margin")
 
+        if (
+            policy.edit_count_filter
+            and edit.user_edit_count is not None
+            and edit.user_edit_count > policy.edit_count_threshold
+        ):
+            warnings = (
+                self.store.count_warnings(edit.user, policy.warning_ratio_window_seconds)
+                if self.store is not None
+                else 0
+            )
+            if warnings / max(1, edit.user_edit_count) < policy.warning_ratio_threshold:
+                return result("review", "edit_count_filter")
+
         if policy.trial_mode:
             if not (policy.canary_pages or policy.canary_users):
                 return result("review", "trial_mode_no_canary")

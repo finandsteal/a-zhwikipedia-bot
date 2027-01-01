@@ -29,6 +29,7 @@ class Edit:
     # Filled by the live daemon from list=users&usprop=groups.
     groups: tuple[str, ...] = ()
     groups_known: bool = False
+    user_edit_count: int | None = None
     source: str = "live"
     label: int | None = None
     weight: float = 1.0
@@ -62,6 +63,11 @@ class Edit:
             is_bot=bool(raw.get("is_bot", raw.get("bot", False))),
             groups=tuple(raw.get("groups") or ()),
             groups_known=bool(raw.get("groups_known", False)),
+            user_edit_count=(
+                int(raw["user_edit_count"])
+                if raw.get("user_edit_count") is not None
+                else None
+            ),
             source=str(raw.get("source", "live")),
             label=raw.get("label"),
             weight=float(raw.get("weight", 1.0)),
@@ -114,6 +120,7 @@ class Edit:
             "is_bot": self.is_bot,
             "groups": list(self.groups),
             "groups_known": self.groups_known,
+            "user_edit_count": self.user_edit_count,
             "source": self.source,
             "label": self.label,
             "weight": self.weight,

@@ -240,6 +240,34 @@ class SafeguardTests(unittest.TestCase):
         self.assertEqual(decision.action, "review")
         self.assertIn("user_page_revert_limit", decision.reasons)
 
+    def test_edit_count_filter(self) -> None:
+        engine = self._engine(
+            _config(
+                edit_count_filter=True,
+                edit_count_threshold=50,
+                warning_ratio_threshold=0.1,
+            )
+        )
+        low_ratio = engine.decide(
+            _edit(user_edit_count=51), _diff("x" * 30), 0.99
+        )
+        self.assertEqual(low_ratio.action, "review")
+        self.assertIn("edit_count_filter", low_ratio.reasons)
+
+        for i in range(6):
+            self.store.record_warning(
+                user="~2026-12345-1", revid=1000 + i, detail="warning"
+            )
+        high_ratio = engine.decide(
+            _edit(user_edit_count=51), _diff("x" * 30), 0.99
+        )
+        self.assertEqual(high_ratio.action, "revert")
+
+        below_threshold = engine.decide(
+            _edit(user_edit_count=50), _diff("x" * 30), 0.99
+        )
+        self.assertEqual(below_threshold.action, "revert")
+
     def test_trial_mode(self) -> None:
         engine = self._engine(_config(trial_mode=True, canary_pages=[]))
         decision = engine.decide(_edit(), _diff("x" * 30), 0.99)

@@ -19,6 +19,7 @@ class NewPagePollTests(unittest.TestCase):
             )
         )
         daemon._group_cache = {}
+        daemon._edit_count_cache = {}
         daemon.client = Mock()
         daemon.client.recent_changes.return_value = [
             {

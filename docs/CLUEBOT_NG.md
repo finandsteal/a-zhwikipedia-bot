@@ -22,11 +22,14 @@ ClueBot NG 是英文維基百科的反破壞機器人。它的價值不只在「
 | 自動回退 | `vandalbot/actions.py::Executor._revert()` |
 | 警告模板 | `warn_templates` 1–4 級階梯 |
 | 使用者/頁面白名單 | `whitelist_users` / `whitelist_pages` |
-| 編輯次數/1RR | `per_user_cooldown` / `per_page_cooldown`（簡化版） |
+| 編輯次數/警告比例 | `DecisionEngine.edit_count_filter`：>50 edits 且 warning ratio <0.1 → review |
+| 冷卻/1RR | `per_user_cooldown` / `per_page_cooldown`（簡化版） |
 | 排除合規 | `{{bots}}` / `{{nobots}}` |
 | 緊急關閉 | 本地 `STOP` 檔＋on-wiki `run_page`（內容 False/0/no/off） |
 | 誤報處理 | `reports/review_queue.jsonl`＋人工回退；尚未做 on-wiki 誤報頁 |
 | 即時 RC | 目前是輪詢 `recentchanges`；ClueBot NG 用 IRC/EventStreams |
+
+> `edit_count_filter` 的 warning 數目前來自本機 `Store` 記錄的警告；若要完全對齊 ClueBot NG，還需要把社群/其他 bot 留在使用者討論頁的警告納入統計。
 
 ## 貝氏＋神經網路的實測
 
@@ -66,7 +69,6 @@ run_page = "User:BSROrMaybeBot/Run"
 
 - ClueBot NG 的完整 IRC/EventStreams 即時管線（我們目前輪詢，延遲較高）。
 - 資料集審核介面（ClueBot NG 有獨立的 review tool）。
-- 完整的使用者編輯次數/警告比例過濾（目前只有簡化的 cooldown）。
 - on-wiki 誤報頁自動處理。
 - ClueBot NG 的 C/C++ 核心與其訓練資料。
 
