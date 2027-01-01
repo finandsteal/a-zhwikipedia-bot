@@ -288,6 +288,8 @@ class AnnotatorAuthServerTests(unittest.TestCase):
                 self.assertEqual(index_response.status, 200)
                 self.assertIn("TestUser", body)
                 self.assertIn("extendedconfirmed", body)
+                self.assertIn('id="theme"', body)
+                self.assertIn("annotator-theme", body)
             finally:
                 connection.close()
                 server.shutdown()

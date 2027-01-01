@@ -68,11 +68,11 @@ run_page = "User:BSROrMaybeBot/Run"
 ## 4. 環境變數
 
 ```bash
-toolforge envvars create ZWVB_BOT_NAME --value BSROrMaybeBot
+toolforge envvars create ZWVB_BOT_NAME BSROrMaybeBot
 toolforge envvars create ZWVB_OAUTH_TOKEN
 toolforge envvars create ANNOTATOR_OAUTH_CLIENT_ID
 toolforge envvars create ANNOTATOR_OAUTH_CLIENT_SECRET
-toolforge envvars create ANNOTATOR_OAUTH_REDIRECT_URI --value https://<tool>.toolforge.org/oauth/callback
+toolforge envvars create ANNOTATOR_OAUTH_REDIRECT_URI https://<tool>.toolforge.org/oauth/callback
 toolforge envvars list
 ```
 

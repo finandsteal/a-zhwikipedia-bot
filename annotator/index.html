@@ -4,6 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>zhwiki diff 標註</title>
+  <script>
+    try {
+      const saved = localStorage.getItem("annotator-theme");
+      if (saved === "dark" || saved === "light") {
+        document.documentElement.dataset.theme = saved;
+      }
+    } catch (e) {}
+  </script>
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -21,6 +29,7 @@
         <option value="good">已標善意</option>
         <option value="skip">已跳過</option>
       </select>
+      <button id="theme" class="theme-toggle" type="button" title="切換明暗主題">🌙 深色</button>
       <a class="export" href="/api/export">匯出 JSONL</a>
       <a class="export" href="/logout">登出</a>
     </div>

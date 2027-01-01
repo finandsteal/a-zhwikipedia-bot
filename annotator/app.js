@@ -16,6 +16,33 @@ const card = $("card");
 const empty = $("empty");
 const toastEl = $("toast");
 
+const THEME_KEY = "annotator-theme";
+
+function currentTheme() {
+  return document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+}
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const button = $("theme");
+  if (button) {
+    button.textContent = theme === "dark" ? "☀️ 淺色" : "🌙 深色";
+    button.setAttribute(
+      "aria-label",
+      theme === "dark" ? "切換為淺色主題" : "切換為深色主題"
+    );
+  }
+}
+
+applyTheme(currentTheme());
+$("theme")?.addEventListener("click", () => {
+  const next = currentTheme() === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem(THEME_KEY, next);
+  } catch (e) {}
+  applyTheme(next);
+});
+
 function showToast(text) {
   toastEl.textContent = text;
   toastEl.classList.add("show");
