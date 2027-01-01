@@ -142,6 +142,12 @@ https://<tool>.toolforge.org/
 - 標註存 `data/annotations.sqlite3`
 - 匯出：UI 右上角，或 `venv/bin/python -m tools.annotate --export data/human_labels.jsonl`
 
+**受信任使用者存取**：目前只有一組共享帳密，任何取得帳密的人都能標註。建議只私下發給
+extendedconfirmed／sysop，公告與討論頁不要貼密碼；名單變動或密碼外流時重建
+`ANNOTATOR_PASSWORD` 並執行 `toolforge jobs restart annotator`。標註目前不記錄標註者帳號；
+若社區要求可追溯性，需改為多使用者帳號或 MediaWiki OAuth。社群公告草稿與完整說明見
+`docs/ANNOTATION.md`。
+
 ## 8. 更新
 
 ```bash

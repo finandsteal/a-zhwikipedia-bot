@@ -317,7 +317,7 @@ docs/
   CLUEBOT_NG.md    ClueBot NG 風格架構對照與貝氏＋ANN 實驗
   GBDT.md          完整章節變更＋元數據的 GBDT 模型
   TRANSFORMER.md   Transformer 訓練/部署與目前結果
-  ANNOTATION.md    快速人工標註程式（本機網頁 UI）
+  ANNOTATION.md    快速人工標註程式（本機 UI、Toolforge 實例與社群公告草稿）
 ```
 
 ## 為什麼不直接開一個「全自動回退」按鈕
@@ -341,11 +341,23 @@ bash toolforge/start.sh
 ```
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
-- `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth
+- `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth；僅邀請 extendedconfirmed／sysop 使用，詳見下方「人工標註工具（社群使用）」
 - `monthly-retrain`：每月依討論頁的誤判標記重新訓練 ensemble；只使用改善模型的月份，通過安全門檻才替換模型。**目前這個回饋重訓流程仍以 base split 訓練/評估，尚未遷移到 production split；在新的 split guard 下，它不會自動替換目前模型。**
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
+
+## 人工標註工具（社群使用）
+
+部署在 Toolforge 的標註 UI：`https://zhwiki-vandal-bot.toolforge.org/`（實際網址依 tool 名稱而定），使用 HTTP Basic auth。
+
+- **用途**：以修訂 diff 為單位，由受信任編輯者累積「破壞／善意」人工標籤，供日後重訓模型；不是機器人的即時控制台，按鍵不會觸發任何站內操作。
+- **開放對象**：extendedconfirmed 或 sysop。密碼由操作者私下發放；公告與討論頁不放密碼。
+- **申請方式**：使用者在 [[User talk:BSROrMaybeBot]] 留言或寄 wikimail 給操作者。
+- **資料**：標籤存在 Toolforge 的 `data/annotations.sqlite3`；只讀取公開修訂的公開內容，標註不會編輯維基百科。
+- **限制**：目前是單一共享帳號，**不記錄標註者身分**、無法單獨撤銷；名單變動或密碼外流時，更換 `ANNOTATOR_PASSWORD` 並重啟 `annotator`。
+- **不會自動套用**：annotator 標籤不會自動進入 `monthly-retrain`；需人工匯出、套用後重訓。日常誤報處理仍以討論頁 `/yes`、`/no` 為主。
+- 社群公告草稿與操作方式見 [docs/ANNOTATION.md](docs/ANNOTATION.md)。
 
 ## 每月誤判回饋重訓
 
@@ -362,7 +374,7 @@ bash toolforge/start.sh
 `[talk_archive]` 目前設定 `users = ["溿"]`：daemon 啟動時及每隔 6 小時，會將 `User talk:溿` 中
 最新簽名日期屬於過去月份的 `==` 段落移到 `User talk:溿/存檔/YYYY/M月`，保留頁首與當月討論。
 
-> 存檔寫入需要 bot 帳號具 `skipcaptcha`（例如 bot flag）；目前 `BSROrMaybeBot` 的 session 會被 MediaWiki 要求 hCaptcha，archiver 會自動重試，取得權限後生效。
+> 存檔寫入需要 bot 帳號具 `skipcaptcha`。`confirmed` 群組本身含有這個權限，但中文維基的 ConfirmEdit 對少於 10 次編輯的使用者會暫時移除它（bot flag 可豁免）；`BSROrMaybeBot` 已達門檻並取得 `skipcaptcha`。
 
 ### 如何標記
 
