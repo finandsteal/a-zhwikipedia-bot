@@ -6,6 +6,7 @@ const state = {
   total: 0,
   filter: "all",
   q: "",
+  script: "original",
   stats: null,
   loading: false,
   history: [],
@@ -42,6 +43,25 @@ $("theme")?.addEventListener("click", () => {
   } catch (e) {}
   applyTheme(next);
 });
+
+try {
+  const savedScript = localStorage.getItem("annotator-script");
+  if (["original", "simplified", "traditional"].includes(savedScript)) {
+    state.script = savedScript;
+  }
+} catch (e) {}
+
+const scriptSelect = $("script");
+if (scriptSelect) {
+  scriptSelect.value = state.script;
+  scriptSelect.addEventListener("change", (e) => {
+    state.script = e.target.value;
+    try {
+      localStorage.setItem("annotator-script", state.script);
+    } catch (err) {}
+    refreshScript();
+  });
+}
 
 function showToast(text) {
   toastEl.textContent = text;
@@ -134,7 +154,7 @@ async function load(reset = false) {
     state.index = 0;
     state.offset = 0;
   }
-  const url = `/api/items?filter=${encodeURIComponent(state.filter)}&q=${encodeURIComponent(state.q)}&offset=${state.offset}&limit=${state.limit}`;
+  const url = `/api/items?filter=${encodeURIComponent(state.filter)}&q=${encodeURIComponent(state.q)}&offset=${state.offset}&limit=${state.limit}&script=${encodeURIComponent(state.script)}`;
   try {
     const res = await fetch(url);
     const data = await res.json();
@@ -151,6 +171,24 @@ async function load(reset = false) {
     card.innerHTML = `<div class="empty">載入失敗：${escapeHtml(err.message)}</div>`;
   } finally {
     state.loading = false;
+  }
+}
+
+async function refreshScript() {
+  const current = state.items[state.index];
+  const revid = current ? current.revid : null;
+  const draftNote = $("note")?.value ?? null;
+  await load(true);
+  if (revid !== null) {
+    const index = state.items.findIndex((item) => item.revid === revid);
+    if (index >= 0) {
+      state.index = index;
+      render();
+    }
+  }
+  if (draftNote !== null) {
+    const note = $("note");
+    if (note) note.value = draftNote;
   }
 }
 

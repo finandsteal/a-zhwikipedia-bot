@@ -120,6 +120,7 @@ https://<tool>.toolforge.org/
 - 標註者帳號會寫入 `labels.annotator`；匯出 JSONL 也包含 `annotator`。舊資料庫會自動新增該欄位，既有列的 `annotator` 為空。
 - 使用者可在 <https://meta.wikimedia.org/wiki/Special:OAuthManageMyGrants> 撤銷授權；操作者可在 Toolforge 更換 OAuth consumer 憑證。
 - 介面預設淺色，右上角可切換淺色／深色；偏好存在瀏覽器的 `localStorage`，不會送到伺服器。
+- 右上角可切換「原文／簡體／繁體」顯示；伺服器用內建 OpenCC `t2s`／`s2t` 轉換目前顯示的 diff 文字，不改原始資料、標註或匯出。
 - 公開實例的 queue 是 daemon 寫入的 `reports/review_queue.jsonl`，標註存 `data/annotations.sqlite3`；標籤會用於日後訓練，但目前不會自動套回模型，需人工匯出／套用。
 
 ### 社群公告草稿（可直接使用）

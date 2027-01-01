@@ -37,6 +37,7 @@ from vandalbot.oauth_login import (
     sign_session,
     verify_session,
 )
+from vandalbot.zhconv import convert_text
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "annotator"
@@ -111,16 +112,29 @@ class AnnotationApp:
             out.append(item)
         return out
 
-    def payload(self, item: dict) -> dict:
+    def payload(self, item: dict, script: str = "original") -> dict:
         rid = int(item["revid"])
         row = self.annotations.get(rid) or {}
-        return {
+        payload = {
             **item,
             "label": row.get("label"),
             "note": row.get("note", ""),
             "annotator": row.get("annotator", ""),
             "updated_at": row.get("updated_at", ""),
         }
+        if script in {"simplified", "traditional"}:
+            for key in (
+                "title",
+                "comment",
+                "added",
+                "removed",
+                "context_old",
+                "context_new",
+            ):
+                value = payload.get(key)
+                if isinstance(value, str) and value:
+                    payload[key] = convert_text(value, script)
+        return payload
 
     def stats(self) -> dict:
         return self.store.stats(len(self.items))
@@ -413,6 +427,9 @@ a{{color:#2563eb}}</style></head>
             if kind not in {"all", "unlabeled", "bad", "good", "skip"}:
                 kind = "unlabeled"
             text = query.get("q", [""])[0]
+            script = (query.get("script", ["original"])[0] or "original").lower()
+            if script not in {"original", "simplified", "traditional"}:
+                script = "original"
             try:
                 offset = max(0, int(query.get("offset", ["0"])[0]))
                 limit = min(20000, max(1, int(query.get("limit", ["20"])[0])))
@@ -426,7 +443,7 @@ a{{color:#2563eb}}</style></head>
                 "total": len(items),
                 "offset": offset,
                 "limit": limit,
-                "items": [self.app.payload(item) for item in chunk],
+                "items": [self.app.payload(item, script) for item in chunk],
                 "stats": self.app.stats(),
             })
             return

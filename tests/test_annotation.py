@@ -10,6 +10,36 @@ from tools.annotate import AnnotationApp
 
 
 class AnnotationTests(unittest.TestCase):
+    def test_payload_script_conversion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            store = AnnotationStore(Path(tmp) / "labels.sqlite3")
+            app = AnnotationApp(
+                [
+                    {
+                        "revid": 1,
+                        "title": "臺灣",
+                        "added": "漢字",
+                        "removed": "汉字",
+                        "comment": "数据",
+                        "source": "test",
+                    }
+                ],
+                store,
+            )
+            traditional = app.payload(app.items[0], "traditional")
+            simplified = app.payload(app.items[0], "simplified")
+            original = app.payload(app.items[0], "original")
+            self.assertEqual(traditional["title"], "臺灣")
+            self.assertEqual(traditional["added"], "漢字")
+            self.assertEqual(traditional["removed"], "漢字")
+            self.assertEqual(traditional["comment"], "數據")
+            self.assertEqual(simplified["title"], "台湾")
+            self.assertEqual(simplified["added"], "汉字")
+            self.assertEqual(simplified["removed"], "汉字")
+            self.assertEqual(simplified["comment"], "数据")
+            self.assertEqual(original["added"], "漢字")
+            store.close()
+
     def test_store_roundtrip(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "labels.sqlite3"

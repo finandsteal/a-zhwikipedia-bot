@@ -383,6 +383,7 @@ bash toolforge/start.sh
 - **資料與署名**：標籤存在 Toolforge 的 `data/annotations.sqlite3`；每次標註會把登入帳號寫入 `labels.annotator`，匯出的 JSONL 也包含 `annotator`。
 - **登入狀態**：以 HMAC 簽章的 HttpOnly／SameSite cookie 維持，預設 12 小時；不保存 access token。使用者可在 [[Special:OAuthManageMyGrants]] 撤銷授權。
 - **介面主題**：預設淺色；右上角可切換淺色／深色，偏好存在瀏覽器的 `localStorage`（每個瀏覽器各自儲存）。
+- **簡繁顯示**：右上角可切換「原文／簡體／繁體」；使用內建 OpenCC `t2s`／`s2t`，只影響顯示文字，不改原始資料、標註或匯出。
 - **不會自動套用**：annotator 標籤不會自動進入 `monthly-retrain`；需人工匯出、套用後重訓。日常誤報處理仍以討論頁 `/yes`、`/no` 為主。
 - OAuth consumer 設定、環境變數與社群公告草稿見 [docs/ANNOTATION.md](docs/ANNOTATION.md)。
 
