@@ -7,7 +7,7 @@ if ! command -v toolforge >/dev/null 2>&1; then
   exit 1
 fi
 
-JOBS=(vandal-bot annotator monthly-retrain weekly-retrain)
+JOBS=(vandal-bot annotator monthly-retrain candidate-evaluator weekly-retrain)
 for job in "${JOBS[@]}"; do
   if toolforge jobs show "$job" >/dev/null 2>&1; then
     toolforge jobs delete "$job"

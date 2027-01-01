@@ -32,3 +32,13 @@
   cpu: 1
   mount: all
   emails: onfailure
+
+- name: candidate-evaluator
+  image: python3.13
+  command: /data/project/zhwiki-vandal-bot/toolforge/run-candidate-eval.sh
+  schedule: "@daily"
+  timeout: 1800
+  mem: 1Gi
+  cpu: 1
+  mount: all
+  emails: onfailure

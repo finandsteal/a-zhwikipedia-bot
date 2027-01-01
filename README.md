@@ -367,7 +367,8 @@ bash toolforge/start.sh
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，MediaWiki OAuth 登入（僅 extendedconfirmed／sysop）；詳見下方「人工標註工具（社群使用）」
-- `monthly-retrain`：每月依討論頁的誤判標記，以 production split 重訓 ensemble；只使用改善 validation AP 的月份。通過離線門檻的模型先放入候選目錄，由 daemon 做 live shadow A/B；下一輪通過 live A/B 才替換 `artifacts/ensemble/`。重訓資料 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl` 未進 git，Toolforge 上需另行上傳。
+- `monthly-retrain`：每月依討論頁的誤判標記，以 production split 重訓 ensemble；只使用改善 validation AP 的月份。通過離線門檻的模型先放入候選目錄，由 daemon 做 live shadow A/B；通過 live A/B 才替換 `artifacts/ensemble/`。重訓資料 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl` 未進 git，Toolforge 上需另行上傳。
+- `candidate-evaluator`：每日檢查待 live A/B 的候選模型；達到觀察期與樣本門檻後，通過就替換、失敗就刪除候選。
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
@@ -467,7 +468,7 @@ live A/B 階段。
 **候選 live A/B（自升級第二階段）**：通過離線門檻的候選不會立刻替換，而是暫存在
 `artifacts/.ensemble_candidate/`；daemon 會自動發現它，並以目前部署模型為現行模型、候選為
 shadow 模型開始配對評分，寫入 `reports/ab_shadow.jsonl`（`ab_label=candidate`）。
-下一次 `monthly-retrain` 會先評估候選：
+每日的 `candidate-evaluator`（或下一次 `monthly-retrain`）會評估候選：
 
 - 候選建立後至少觀察 `candidate_min_observation_days`（預設 7 天）。
 - 只使用成熟修訂（`candidate_min_label_age_days`，預設 2 天），標籤為 `mw-reverted` tag。

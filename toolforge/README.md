@@ -6,7 +6,7 @@
 
 - Toolforge tool account（例如 `zhwiki-vandal-bot`）
 - 專案放在 `/data/project/zhwiki-vandal-bot`
-- 三個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，MediaWiki OAuth 登入）、`monthly-retrain`（每月回饋重訓）
+- 四個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，MediaWiki OAuth 登入）、`monthly-retrain`（每月回饋重訓）、`candidate-evaluator`（每日 live A/B 候選評估）
 - envvars：`ZWVB_BOT_NAME`、`ZWVB_OAUTH_TOKEN`、`ANNOTATOR_OAUTH_CLIENT_ID`、`ANNOTATOR_OAUTH_CLIENT_SECRET`、`ANNOTATOR_OAUTH_REDIRECT_URI`
 
 ## 1. 上傳程式
@@ -119,7 +119,8 @@ toolforge jobs logs vandal-bot
 `data/feedback/` 並用於訓練；未提升的月份會放到 `data/feedback_rejected/`。
 
 通過離線門檻的候選會先放到 `artifacts/.ensemble_candidate/`，由 daemon 自動切換成 shadow
-模型；下一次 monthly run 的 live A/B 通過後才替換 `artifacts/ensemble/`。
+模型；daily `candidate-evaluator`（或下一次 monthly run）的 live A/B 通過後才替換
+`artifacts/ensemble/`。
 
 重訓需要 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl`；這些檔案未追蹤在 git，
 首次部署或重建資料時要另外上傳：
@@ -145,6 +146,10 @@ tar -C /data/project/<tool>/app/artifacts -xzf /tmp/ensemble_previous.tar.gz
 
 `[ab_test]` 只會讓舊模型 shadow 評分並寫入 `reports/ab_shadow.jsonl`，不會改變現行動作。
 
+`candidate-evaluator` 每日執行 `toolforge/run-candidate-eval.sh`，也就是
+`monthly_retrain --candidate-only`：只評估 `artifacts/.ensemble_candidate/`，不會重新訓練。
+達到觀察期與 live 樣本門檻後，通過就替換 `artifacts/ensemble/`，失敗就刪除候選。
+
 切換 trial mode（會修改 `config/config.toml` 並重啟 `vandal-bot`）：
 
 ```bash
@@ -152,11 +157,11 @@ bash toolforge/trial-mode.sh off   # 關閉 trial_mode，開始對一般條目�
 bash toolforge/trial-mode.sh on    # 恢復 trial_mode（只動 canary 頁面）
 ```
 
-啟動／停止所有 jobs（`vandal-bot`、`annotator`、`monthly-retrain`）：
+啟動／停止所有 jobs（`vandal-bot`、`annotator`、`monthly-retrain`、`candidate-evaluator`）：
 
 ```bash
 bash toolforge/start.sh   # 依 jobs.yaml 建立/更新 jobs，並列出狀態
-bash toolforge/end.sh     # 刪除三個 jobs（也會移除 annotator 的公開網址）
+bash toolforge/end.sh     # 刪除四個 jobs（也會移除 annotator 的公開網址）
 ```
 
 `end.sh` 是刪除 job 而非暫停；之後用 `start.sh` 會依 `jobs.yaml` 重新建立。

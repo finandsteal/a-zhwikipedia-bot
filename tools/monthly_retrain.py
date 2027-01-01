@@ -723,21 +723,27 @@ def main(argv: list[str] | None = None) -> int:
         help="use this feedback JSONL instead of collecting from the talk page",
     )
     parser.add_argument("--no-promote", action="store_true")
+    parser.add_argument(
+        "--candidate-only",
+        action="store_true",
+        help="only evaluate/promote the pending live-A/B candidate",
+    )
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
     feedback = config.feedback
-    if not feedback.enabled and not args.labels_file:
-        print("feedback retraining is disabled")
-        return 0
     project_root = config.project_root
     os.chdir(project_root)
     report_dir = config.resolve(config.report.dir)
-
     client = MediaWikiClient(config.wiki, AuthConfig(mode="none"), allow_writes=False)
     candidate_evaluation = _resolve_pending_candidate(
         config, client, report_dir, no_promote=args.no_promote
     )
+    if args.candidate_only:
+        return 0
+    if not feedback.enabled and not args.labels_file:
+        print("feedback retraining is disabled")
+        return 0
     if (
         candidate_evaluation is not None
         and candidate_evaluation.get("action") == "kept"

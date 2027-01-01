@@ -193,8 +193,8 @@ make retrain    # 收標記 + 重訓 + 安全晉升
 
 Toolforge 的 `monthly-retrain` 排程 job 每月執行 `toolforge/run-retrain.sh`。結果會寫入
 `reports/retrain.json` 與 `reports/retrain_history.jsonl`。通過離線門檻的候選會先放到
-`artifacts/.ensemble_candidate/`，由 daemon 做 live shadow A/B；下一次 monthly run 通過評估才
-替換 `artifacts/ensemble/`，並由 daemon 熱載入。
+`artifacts/.ensemble_candidate/`，由 daemon 做 live shadow A/B；daily `candidate-evaluator`
+（或下一次 monthly run）通過評估才替換 `artifacts/ensemble/`，並由 daemon 熱載入。
 
 月份封存：`monthly_retrain.py` 依 `tagged_at` 分月，對每個月份訓練一個 probe 模型（單一 seed，
 只在 validation 上比較 AP，test 不參與月份選擇）。逐步接受能讓 validation AP 至少提升
