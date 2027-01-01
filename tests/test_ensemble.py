@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from tests.test_model import _tiny_model
+from tools.build_ensemble import _fixed_threshold_chosen
 from vandalbot.config import (
     AuthConfig,
     Config,
@@ -33,6 +34,16 @@ def _bundle() -> FeatureBundle:
 
 
 class EnsembleTests(unittest.TestCase):
+    def test_fixed_threshold_readiness(self) -> None:
+        y = np.asarray([1, 1, 0, 0], dtype=np.float64)
+        p = np.asarray([0.99, 0.20, 0.10, 0.05], dtype=np.float64)
+        chosen = _fixed_threshold_chosen(y, p, 0.90, 0.99, 0.40)
+        self.assertAlmostEqual(chosen["threshold"], 0.90)
+        self.assertAlmostEqual(chosen["precision"], 1.0)
+        self.assertAlmostEqual(chosen["recall"], 0.5)
+        self.assertTrue(chosen["ready"])
+        self.assertFalse(_fixed_threshold_chosen(y, p, 0.90, 0.99, 0.60)["ready"])
+
     def test_averages_member_probabilities(self) -> None:
         model_a, _batch, _y, _w = _tiny_model()
         model_b = DANModel.create(model_a.meta, model_a.vocab, seed=8)

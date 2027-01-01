@@ -72,6 +72,21 @@ def _summary_block(y: np.ndarray, p: np.ndarray, threshold: float, mask=None) ->
     return summary(y[mask], p[mask], threshold)
 
 
+def _fixed_threshold_chosen(
+    y_val: np.ndarray,
+    p_val: np.ndarray,
+    auto: float,
+    target_precision: float,
+    min_recall: float,
+) -> dict:
+    chosen = summary(y_val, p_val, auto)
+    chosen["ready"] = bool(
+        chosen["precision"] >= target_precision
+        and chosen["recall"] >= min_recall
+    )
+    return chosen
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--data", default="data/dataset.jsonl")
@@ -88,7 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--val-fraction", type=float, default=0.15)
     parser.add_argument("--target-precision", type=float, default=0.99)
     parser.add_argument("--min-recall", type=float, default=0.10)
+    parser.add_argument("--auto-threshold", type=float, default=None)
     args = parser.parse_args(argv)
+    if args.auto_threshold is not None and not 0.0 <= args.auto_threshold <= 1.0:
+        raise SystemExit("--auto-threshold must be between 0 and 1")
 
     custom = (args.train_data, args.val_data, args.test_data)
     if any(custom) and not all(custom):
@@ -146,17 +164,27 @@ def main(argv: list[str] | None = None) -> int:
         else np.asarray([], dtype=np.float64)
     )
 
-    if vip_eval_rows:
+    review_chosen = choose_threshold(y_val, p_val, 0.90, 0.20)
+    if args.auto_threshold is not None:
+        auto = float(args.auto_threshold)
+        chosen = _fixed_threshold_chosen(
+            y_val,
+            p_val,
+            auto,
+            args.target_precision,
+            args.min_recall,
+        )
+    elif vip_eval_rows:
         chosen = _choose_with_vip(
             y_val, p_val, y_vip, p_vip,
             args.target_precision, args.min_recall,
         )
+        auto = float(chosen["threshold"]) if chosen.get("ready") else 0.995
     else:
         chosen = choose_threshold(
             y_val, p_val, args.target_precision, args.min_recall
         )
-    review_chosen = choose_threshold(y_val, p_val, 0.90, 0.20)
-    auto = float(chosen["threshold"]) if chosen.get("ready") else 0.995
+        auto = float(chosen["threshold"]) if chosen.get("ready") else 0.995
     review = float(review_chosen["threshold"]) if review_chosen.get("ready") else 0.50
     review = min(review, auto)
 

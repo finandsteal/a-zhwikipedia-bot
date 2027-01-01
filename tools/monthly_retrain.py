@@ -127,7 +127,14 @@ def resolve_feedback(
     """Resolve raw label records to complete dataset rows, once per run."""
     feedback = config.feedback
     bot_name = os.environ.get("ZWVB_BOT_NAME", "BSROrMaybeBot").casefold()
-    base_rows = _load_jsonl(config.resolve(feedback.retrain_base_dataset))
+    base_rows = _load_jsonl(config.resolve(feedback.retrain_train_dataset))
+    val_rows = _load_jsonl(config.resolve(feedback.retrain_val_dataset))
+    test_rows = _load_jsonl(config.resolve(feedback.retrain_test_dataset))
+    holdout_ids = {
+        int(row["revid"])
+        for row in val_rows + test_rows
+        if row.get("revid") is not None
+    }
     index = {
         int(row["revid"]): idx
         for idx, row in enumerate(base_rows)
@@ -135,6 +142,9 @@ def resolve_feedback(
     }
     stats = {
         "base_rows": len(base_rows),
+        "val_rows": len(val_rows),
+        "test_rows": len(test_rows),
+        "holdout_targets": 0,
         "labels": len(labels),
         "applied": 0,
         "skipped": 0,
@@ -170,6 +180,7 @@ def resolve_feedback(
         infos.update(client.get_revisions(missing_targets, content=False))
 
     resolved: dict[int, tuple[str, dict]] = {}
+    holdout_targets: set[int] = set()
     for record in labels:
         if record.get("revid") is None:
             continue
@@ -191,11 +202,15 @@ def resolve_feedback(
         if str(info.get("user", "")).casefold() == bot_name:
             stats["skipped"] += 1
             continue
+        if target in holdout_ids:
+            holdout_targets.add(target)
+            continue
         previous = resolved.get(target)
         if previous is None or str(record.get("tagged_at", "")) >= str(
             previous[1].get("tagged_at", "")
         ):
             resolved[target] = (str(record["label"]), record)
+    stats["holdout_targets"] = len(holdout_targets)
 
     candidates: list[Candidate] = []
     for target, (label, _record) in sorted(resolved.items()):
@@ -331,20 +346,23 @@ def select_months(
 
 def _train_probe(
     project_root: Path,
-    dataset_path: Path,
+    train_path: Path,
+    val_path: Path,
+    test_path: Path,
     out_dir: Path,
-    test_after: str,
 ) -> float:
     command = [
         sys.executable,
         "-m",
         "tools.train",
-        "--data",
-        str(dataset_path),
+        "--train-data",
+        str(train_path),
+        "--val-data",
+        str(val_path),
+        "--test-data",
+        str(test_path),
         "--out",
         str(out_dir),
-        "--test-after",
-        test_after,
         "--seed",
         str(PROBE_SEED),
         "--quiet",
@@ -358,7 +376,7 @@ def _train_probe(
     if result.returncode != 0:
         print(result.stdout)
         print(result.stderr, file=sys.stderr)
-        raise RuntimeError(f"month probe failed for {dataset_path}")
+        raise RuntimeError(f"month probe failed for {train_path}")
     metrics = json.loads(
         (out_dir / "metrics.json").read_text(encoding="utf-8")
     )
@@ -371,7 +389,8 @@ def evaluate_months(
     rows_by_target: dict[int, dict],
     month_by_target: dict[int, str],
     months: list[str],
-    test_after: str,
+    val_path: Path,
+    test_path: Path,
     min_improvement: float,
 ) -> tuple[list[str], dict[str, dict], float]:
     with tempfile.TemporaryDirectory() as tmp:
@@ -385,7 +404,7 @@ def evaluate_months(
                 dataset,
                 rows_for_months(base_rows, rows_by_target, month_by_target, selected),
             )
-            return _train_probe(project_root, dataset, out, test_after)
+            return _train_probe(project_root, dataset, val_path, test_path, out)
 
         return select_months(months, probe, min_improvement)
 
@@ -434,8 +453,9 @@ def _relative(path: Path, root: Path) -> str:
 def _train_members(
     project_root: Path,
     staging: Path,
-    dataset_path: Path,
-    test_after: str,
+    train_path: Path,
+    val_path: Path,
+    test_path: Path,
 ) -> None:
     for name, extra in MEMBER_SPECS:
         out = staging / name
@@ -443,17 +463,34 @@ def _train_members(
             sys.executable,
             "-m",
             "tools.train",
-            "--data",
-            str(dataset_path),
+            "--train-data",
+            str(train_path),
+            "--val-data",
+            str(val_path),
+            "--test-data",
+            str(test_path),
             "--out",
             str(out),
-            "--test-after",
-            test_after,
             "--quiet",
             *extra,
         ]
         print(f"training member {name}", flush=True)
         subprocess.run(command, check=True, cwd=str(project_root))
+
+
+def _current_auto_threshold(final: Path) -> float | None:
+    path = final / "thresholds.json"
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    try:
+        value = float(data.get("auto"))
+    except (TypeError, ValueError):
+        return None
+    return value if 0.0 <= value <= 1.0 else None
 
 
 def _repo_member_paths(project_root: Path, staging: Path) -> list[str]:
@@ -571,13 +608,16 @@ def main(argv: list[str] | None = None) -> int:
     month_labels = group_labels_by_month(labels)
     all_months = sorted(month_labels)
     resolved_months = sorted({month for month in month_by_target.values() if month})
+    val_path = config.resolve(feedback.retrain_val_dataset)
+    test_path = config.resolve(feedback.retrain_test_dataset)
     accepted_list, evaluation, baseline_probe = evaluate_months(
         project_root,
         base_rows,
         rows_by_target,
         month_by_target,
         resolved_months,
-        feedback.test_after,
+        val_path,
+        test_path,
         feedback.month_min_improvement,
     )
     accepted_months = set(accepted_list) & set(all_months)
@@ -635,24 +675,34 @@ def main(argv: list[str] | None = None) -> int:
     staging = config.resolve(feedback.staging_dir)
     if staging.exists():
         shutil.rmtree(staging)
-    _train_members(project_root, staging, dataset_path, feedback.test_after)
+    _train_members(project_root, staging, dataset_path, val_path, test_path)
     member_paths = _repo_member_paths(project_root, staging)
-    build_ensemble_main(
-        [
-            "--data",
-            _relative(dataset_path, project_root),
-            "--out",
-            _relative(staging, project_root),
-            "--members",
-            *member_paths,
-            "--test-after",
-            feedback.test_after,
-            "--target-precision",
-            str(feedback.target_precision),
-        ]
-    )
-    candidate = json.loads((staging / "metrics.json").read_text(encoding="utf-8"))
     final = config.resolve(config.model.ensemble_dir)
+    auto_threshold = (
+        _current_auto_threshold(final)
+        if feedback.preserve_auto_threshold
+        else None
+    )
+    ensemble_args = [
+        "--train-data",
+        _relative(dataset_path, project_root),
+        "--val-data",
+        _relative(val_path, project_root),
+        "--test-data",
+        _relative(test_path, project_root),
+        "--out",
+        _relative(staging, project_root),
+        "--members",
+        *member_paths,
+        "--target-precision",
+        str(feedback.target_precision),
+        "--min-recall",
+        str(feedback.min_recall),
+    ]
+    if auto_threshold is not None:
+        ensemble_args += ["--auto-threshold", str(auto_threshold)]
+    build_ensemble_main(ensemble_args)
+    candidate = json.loads((staging / "metrics.json").read_text(encoding="utf-8"))
     current_path = final / "metrics.json"
     current = (
         json.loads(current_path.read_text(encoding="utf-8"))
@@ -685,6 +735,8 @@ def main(argv: list[str] | None = None) -> int:
         "months": evaluation,
         "accepted_months": sorted(accepted_months),
         "rejected_months": sorted(set(all_months) - accepted_months),
+        "auto_threshold": auto_threshold,
+        "preserve_auto_threshold": feedback.preserve_auto_threshold,
         "promoted": promoted,
         "reason": reason,
         "candidate": candidate,

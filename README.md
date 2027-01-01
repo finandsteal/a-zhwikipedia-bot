@@ -343,7 +343,7 @@ bash toolforge/start.sh
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，MediaWiki OAuth 登入（僅 extendedconfirmed／sysop）；詳見下方「人工標註工具（社群使用）」
-- `monthly-retrain`：每月依討論頁的誤判標記重新訓練 ensemble；只使用改善模型的月份，通過安全門檻才替換模型。**目前這個回饋重訓流程仍以 base split 訓練/評估，尚未遷移到 production split；在新的 split guard 下，它不會自動替換目前模型。**
+- `monthly-retrain`：每月依討論頁的誤判標記，以 production split 重訓 ensemble；只使用改善 validation AP 的月份，通過安全門檻後自動替換 `artifacts/ensemble/`。重訓資料 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl` 未進 git，Toolforge 上需另行上傳。
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
@@ -425,13 +425,17 @@ make retrain    # 收標籤 + 重訓 6 成員 ensemble + 安全晉升
 `data/feedback/`，沒有改善（含無法解析）的月份存到 `data/feedback_rejected/`，狀態寫到
 `data/feedback/status.json`。
 
-接著用 base dataset 加上被接受的月份重訓 6 個 ensemble 成員，再由
-`vandalbot/update_check.py` 自動比較新舊模型：只有當 validation AP 至少提升
-`min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，且
-test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才替換
-`artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
+接著用 production split 的 `train` 加上被接受的月份重訓 6 個 ensemble 成員；
+validation/test 維持 production split 的 `val_prod` / `test_prod`，因此候選模型與現行模型
+使用同一組留出資料。最終 ensemble 沿用目前部署的 `auto` threshold（由
+`preserve_auto_threshold` 控制），並以 `feedback.target_precision` 與 `feedback.min_recall`
+判斷候選是否 ready。
 
-> **重要（2026-12-22）**：現行部署模型以 production-distribution split 訓練/評估，而上述回饋重訓仍以 base dataset 與舊 split 為準。`update_check.py` 現在會拒絕 `split.test` 筆數不一致的比較（`test_split_mismatch`），所以回饋重訓目前只會留下候選，不會自動替換新模型；等 feedback 重訓遷移到 production split 後再啟用自動晉升。
+`vandalbot/update_check.py` 會比較同一 test split 的新舊模型：只有當 validation AP 至少提升
+`min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，且
+test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才自動替換
+`artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
+`split.test` 仍必須與現行模型相同，否則 `update_check` 會以 `test_split_mismatch` 拒絕。
 
 也可手動比較兩份 metrics：
 

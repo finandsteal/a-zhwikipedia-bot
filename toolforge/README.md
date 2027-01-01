@@ -110,11 +110,24 @@ toolforge jobs logs vandal-bot
 
 `monthly-retrain` 每月（`@monthly`）執行 `toolforge/run-retrain.sh`，
 會從 `User talk:BSROrMaybeBot` 收集 extendedconfirmed 使用者的
-`template:yes` / `template:no` 誤判標記，重訓 6 成員 ensemble，只在通過
-validation AP 提升與不退步檢查時替換 `artifacts/ensemble/`；daemon 會自動熱載入。
+`template:yes` / `template:no` 誤判標記，以 production split 重訓 6 成員 ensemble。
+回饋只用於 train；validation/test 固定使用 `val_prod` / `test_prod`，候選沿用目前部署的
+`auto` threshold。只在通過 validation AP 提升與 test 不退步檢查時替換
+`artifacts/ensemble/`；daemon 會自動熱載入。
 設定在 `config/config.toml` 的 `[feedback]`。
 月份資料按 `tagged_at` 分組，只有讓 probe 模型 validation AP 提升的月份才會進入
 `data/feedback/` 並用於訓練；未提升的月份會放到 `data/feedback_rejected/`。
+
+重訓需要 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl`；這些檔案未追蹤在 git，
+首次部署或重建資料時要另外上傳：
+
+```bash
+# 本機
+tar -C data -czf /tmp/splits_ctx_big.tar.gz splits_ctx_big
+scp /tmp/splits_ctx_big.tar.gz <user>@login.toolforge.org:/tmp/
+# Toolforge（become <tool> 後）
+tar -C /data/project/<tool>/app/data -xzf /tmp/splits_ctx_big.tar.gz
+```
 
 切換 trial mode（會修改 `config/config.toml` 並重啟 `vandal-bot`）：
 

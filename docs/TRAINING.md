@@ -171,6 +171,9 @@ ensemble_dir = "artifacts/ensemble"
 - `allowed_groups`：只有這些群組的使用者加上的標記才算數（預設 `extendedconfirmed`、`sysop`）
 - `label_weight`：回饋標籤在訓練中的權重
 - `target_precision`：新 ensemble 必須達到的 precision（預設 0.995）
+- `retrain_train_dataset` / `retrain_val_dataset` / `retrain_test_dataset`：production split 的 train/validation/test（預設 `data/splits_ctx_big/train.jsonl`、`val_prod.jsonl`、`test_prod.jsonl`）
+- `min_recall`：重訓候選在 validation 上至少需要的 recall（預設 0.005；對應目前 operator-ready 的 operating point）
+- `preserve_auto_threshold`：重訓時沿用目前部署模型的 `auto` threshold（預設 true）
 - `archive_dir` / `rejected_archive_dir`：通過與未通過月份檢查的封存目錄
 - `month_min_improvement`：單一月份增加了多少 validation AP 才納入訓練（預設 0.0005）
 - `min_improvement`：validation AP 至少要提升多少才會晉升（預設 0.001）
@@ -191,7 +194,10 @@ Toolforge 的 `monthly-retrain` 排程 job 每月執行 `toolforge/run-retrain.s
 只在 validation 上比較 AP，test 不參與月份選擇）。逐步接受能讓 validation AP 至少提升
 `month_min_improvement` 的月份；接受的月份寫入 `data/feedback/YYYY-MM.jsonl`，其餘寫入
 `data/feedback_rejected/YYYY-MM.jsonl`，並在 `data/feedback/status.json` 記錄每個月的決定。
-最終 6 成員 ensemble 只使用 base dataset + 被接受的月份。
+最終 6 成員 ensemble 只使用 production `train` + 被接受的月份；validation/test 固定使用
+`val_prod` / `test_prod`。回饋標籤若落在 validation/test，會從訓練中排除，避免把留出資料
+洩漏進訓練。候選模型沿用目前部署的 `auto` threshold，並以 `target_precision` 與
+`min_recall` 判斷 ready。
 
 `vandalbot/update_check.py` 的規則是：新模型 validation AP 必須比現行模型高至少
 `min_improvement`，test precision 必須 ≥ `target_precision`，且 test precision/AP/recall
