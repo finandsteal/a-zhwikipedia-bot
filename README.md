@@ -335,13 +335,14 @@ docs/
 bash toolforge/setup.sh
 toolforge envvars create ZWVB_BOT_NAME
 toolforge envvars create ZWVB_OAUTH_TOKEN
-toolforge envvars create ANNOTATOR_USER
-toolforge envvars create ANNOTATOR_PASSWORD
+toolforge envvars create ANNOTATOR_OAUTH_CLIENT_ID
+toolforge envvars create ANNOTATOR_OAUTH_CLIENT_SECRET
+toolforge envvars create ANNOTATOR_OAUTH_REDIRECT_URI --value https://<tool>.toolforge.org/oauth/callback
 bash toolforge/start.sh
 ```
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
-- `annotator`：`https://<tool>.toolforge.org/`，HTTP Basic auth；僅邀請 extendedconfirmed／sysop 使用，詳見下方「人工標註工具（社群使用）」
+- `annotator`：`https://<tool>.toolforge.org/`，MediaWiki OAuth 登入（僅 extendedconfirmed／sysop）；詳見下方「人工標註工具（社群使用）」
 - `monthly-retrain`：每月依討論頁的誤判標記重新訓練 ensemble；只使用改善模型的月份，通過安全門檻才替換模型。**目前這個回饋重訓流程仍以 base split 訓練/評估，尚未遷移到 production split；在新的 split guard 下，它不會自動替換目前模型。**
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
@@ -349,15 +350,15 @@ bash toolforge/start.sh
 
 ## 人工標註工具（社群使用）
 
-部署在 Toolforge 的標註 UI：`https://zhwiki-vandal-bot.toolforge.org/`（實際網址依 tool 名稱而定），使用 HTTP Basic auth。
+部署在 Toolforge 的標註 UI：`https://zhwiki-vandal-bot.toolforge.org/`（實際網址依 tool 名稱而定），以 MediaWiki OAuth 2.0 登入。
 
 - **用途**：以修訂 diff 為單位，由受信任編輯者累積「破壞／善意」人工標籤，供日後重訓模型；不是機器人的即時控制台，按鍵不會觸發任何站內操作。
-- **開放對象**：extendedconfirmed 或 sysop。密碼由操作者私下發放；公告與討論頁不放密碼。
-- **申請方式**：使用者在 [[User talk:BSROrMaybeBot]] 留言或寄 wikimail 給操作者。
-- **資料**：標籤存在 Toolforge 的 `data/annotations.sqlite3`；只讀取公開修訂的公開內容，標註不會編輯維基百科。
-- **限制**：目前是單一共享帳號，**不記錄標註者身分**、無法單獨撤銷；名單變動或密碼外流時，更換 `ANNOTATOR_PASSWORD` 並重啟 `annotator`。
+- **登入與權限**：以 MediaWiki 帳號登入；系統讀取 OAuth profile 的 `groups`，只允許 extendedconfirmed 或 sysop，被封鎖的帳號會被拒絕。
+- **申請方式**：符合群組者直接開網址以 MediaWiki 帳號登入即可，不需要另外申請密碼。
+- **資料與署名**：標籤存在 Toolforge 的 `data/annotations.sqlite3`；每次標註會把登入帳號寫入 `labels.annotator`，匯出的 JSONL 也包含 `annotator`。
+- **登入狀態**：以 HMAC 簽章的 HttpOnly／SameSite cookie 維持，預設 12 小時；不保存 access token。使用者可在 [[Special:OAuthManageMyGrants]] 撤銷授權。
 - **不會自動套用**：annotator 標籤不會自動進入 `monthly-retrain`；需人工匯出、套用後重訓。日常誤報處理仍以討論頁 `/yes`、`/no` 為主。
-- 社群公告草稿與操作方式見 [docs/ANNOTATION.md](docs/ANNOTATION.md)。
+- OAuth consumer 設定、環境變數與社群公告草稿見 [docs/ANNOTATION.md](docs/ANNOTATION.md)。
 
 ## 每月誤判回饋重訓
 

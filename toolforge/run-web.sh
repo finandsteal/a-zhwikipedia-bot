@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Toolforge webservice: local annotation UI, protected by HTTP Basic auth.
+# Toolforge webservice: annotation UI, protected by MediaWiki OAuth login.
 set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$PROJECT_DIR"
@@ -10,14 +10,16 @@ else
   command -v "$PYTHON_BIN" >/dev/null 2>&1 || { echo "python not found: $PYTHON_BIN" >&2; exit 1; }
 fi
 
-if [[ -z "${ANNOTATOR_PASSWORD:-}" ]]; then
-  echo "ANNOTATOR_PASSWORD is required before exposing the annotator" >&2
-  echo "run: toolforge envvars create ANNOTATOR_PASSWORD" >&2
-  exit 1
-fi
+for var in ANNOTATOR_OAUTH_CLIENT_ID ANNOTATOR_OAUTH_CLIENT_SECRET ANNOTATOR_OAUTH_REDIRECT_URI; do
+  if [[ -z "${!var:-}" ]]; then
+    echo "$var is required before exposing the annotator" >&2
+    exit 1
+  fi
+done
 
 exec "$PYTHON_BIN" -m tools.annotate \
   --data "${ANNOTATOR_DATA:-$PROJECT_DIR/reports/review_queue.jsonl}" \
   --db "${ANNOTATOR_DB:-$PROJECT_DIR/data/annotations.sqlite3}" \
+  --auth oauth \
   --host 0.0.0.0 \
   --port "${PORT:-8080}"

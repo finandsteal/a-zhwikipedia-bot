@@ -6,8 +6,8 @@
 
 - Toolforge tool account（例如 `zhwiki-vandal-bot`）
 - 專案放在 `/data/project/zhwiki-vandal-bot`
-- 三個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，Basic auth）、`monthly-retrain`（每月回饋重訓）
-- envvars：`ZWVB_BOT_NAME`、`ZWVB_OAUTH_TOKEN`、`ANNOTATOR_USER`、`ANNOTATOR_PASSWORD`
+- 三個 job：`vandal-bot`（continuous worker）、`annotator`（公開網頁，MediaWiki OAuth 登入）、`monthly-retrain`（每月回饋重訓）
+- envvars：`ZWVB_BOT_NAME`、`ZWVB_OAUTH_TOKEN`、`ANNOTATOR_OAUTH_CLIENT_ID`、`ANNOTATOR_OAUTH_CLIENT_SECRET`、`ANNOTATOR_OAUTH_REDIRECT_URI`
 
 ## 1. 上傳程式
 
@@ -70,8 +70,9 @@ run_page = "User:BSROrMaybeBot/Run"
 ```bash
 toolforge envvars create ZWVB_BOT_NAME --value BSROrMaybeBot
 toolforge envvars create ZWVB_OAUTH_TOKEN
-toolforge envvars create ANNOTATOR_USER --value annotator
-toolforge envvars create ANNOTATOR_PASSWORD
+toolforge envvars create ANNOTATOR_OAUTH_CLIENT_ID
+toolforge envvars create ANNOTATOR_OAUTH_CLIENT_SECRET
+toolforge envvars create ANNOTATOR_OAUTH_REDIRECT_URI --value https://<tool>.toolforge.org/oauth/callback
 toolforge envvars list
 ```
 
@@ -105,7 +106,7 @@ toolforge jobs logs vandal-bot
 
 `jobs.yaml` 的路徑固定為 `/data/project/zhwiki-vandal-bot`；tool 名稱不同就要全域替換。
 
-`annotator` 只在設定 `ANNOTATOR_PASSWORD` 才啟動，否則 `run-web.sh` 會直接失敗（刻意的 fail-closed）。
+`annotator` 只在設定 OAuth 環境變數（`ANNOTATOR_OAUTH_CLIENT_ID`、`ANNOTATOR_OAUTH_CLIENT_SECRET`、`ANNOTATOR_OAUTH_REDIRECT_URI`）才啟動，否則 `run-web.sh` 會直接失敗（刻意的 fail-closed）。
 
 `monthly-retrain` 每月（`@monthly`）執行 `toolforge/run-retrain.sh`，
 會從 `User talk:BSROrMaybeBot` 收集 extendedconfirmed 使用者的
@@ -137,16 +138,19 @@ bash toolforge/end.sh     # 刪除三個 jobs（也會移除 annotator 的公開
 https://<tool>.toolforge.org/
 ```
 
-- Basic auth：`ANNOTATOR_USER` / `ANNOTATOR_PASSWORD`
+- MediaWiki OAuth 登入：只允許 `ANNOTATOR_ALLOWED_GROUPS`（預設 `extendedconfirmed,sysop`）中的使用者
 - 預設 queue：`reports/review_queue.jsonl`（daemon 持續寫入，UI 會自動重載）
 - 標註存 `data/annotations.sqlite3`
 - 匯出：UI 右上角，或 `venv/bin/python -m tools.annotate --export data/human_labels.jsonl`
 
-**受信任使用者存取**：目前只有一組共享帳密，任何取得帳密的人都能標註。建議只私下發給
-extendedconfirmed／sysop，公告與討論頁不要貼密碼；名單變動或密碼外流時重建
-`ANNOTATOR_PASSWORD` 並執行 `toolforge jobs restart annotator`。標註目前不記錄標註者帳號；
-若社區要求可追溯性，需改為多使用者帳號或 MediaWiki OAuth。社群公告草稿與完整說明見
-`docs/ANNOTATION.md`。
+**建立 OAuth consumer**：
+
+1. 以操作者帳號登入，前往 <https://meta.wikimedia.org/wiki/Special:OAuthConsumerRegistration/propose>。
+2. **Consumer version** 選 `OAuth 2.0`；**Callback URL** 填 `https://<tool>.toolforge.org/oauth/callback`，必須和 `ANNOTATOR_OAUTH_REDIRECT_URI` 完全一致。
+3. **Applicable project** 選 `zh.wikipedia.org`；權限選 **User identity verification only** 即可（只需要 username 與 groups）。
+4. 送出後把 Client ID / Client secret 設成 `ANNOTATOR_OAUTH_CLIENT_ID`、`ANNOTATOR_OAUTH_CLIENT_SECRET`。
+
+**存取與署名**：登入後系統讀取 OAuth profile 的 `groups`，只允許 extendedconfirmed／sysop，被封鎖的帳號會被拒絕；標註者帳號會寫入 `labels.annotator`。登入狀態以簽章 cookie 維持（預設 12 小時），授權可由使用者在 Special:OAuthManageMyGrants 撤銷。社群公告草稿與完整說明見 `docs/ANNOTATION.md`。
 
 ## 8. 更新
 
@@ -334,5 +338,5 @@ toolforge jobs logs vandal-bot
 | `--check` 說 GBDT artifact missing | `artifacts_gbdt/` 沒上傳 | 上傳 `model.joblib`、`feature_meta.json`、`thresholds.json` |
 | `feature_meta` mismatch | 程式更新後特徵順序變了 | 重訓或換回匹配的 model |
 | `python not found` | 沒跑 `setup.sh` | `bash toolforge/setup.sh` |
-| annotator 啟動失敗 | 沒設 `ANNOTATOR_PASSWORD` | `toolforge envvars create ANNOTATOR_PASSWORD` |
+| annotator 啟動失敗 | 沒設 OAuth 環境變數 | 設定 `ANNOTATOR_OAUTH_CLIENT_ID`、`ANNOTATOR_OAUTH_CLIENT_SECRET`、`ANNOTATOR_OAUTH_REDIRECT_URI` |
 | `database is locked` | NFS + WAL | `run-bot.sh` 已設 `ZWVB_SQLITE_JOURNAL=DELETE` |

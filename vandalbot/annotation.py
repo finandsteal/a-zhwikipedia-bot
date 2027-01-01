@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS labels (
     label TEXT NOT NULL CHECK(label IN ('bad','good','skip')),
     note TEXT DEFAULT '',
     source TEXT DEFAULT '',
+    annotator TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_labels_label ON labels(label);
@@ -33,22 +34,46 @@ class AnnotationStore:
         self.conn.row_factory = sqlite3.Row
         with self._lock:
             self.conn.executescript(_SCHEMA)
+            columns = {
+                row["name"]
+                for row in self.conn.execute("PRAGMA table_info(labels)").fetchall()
+            }
+            if "annotator" not in columns:
+                self.conn.execute(
+                    "ALTER TABLE labels ADD COLUMN annotator TEXT NOT NULL DEFAULT ''"
+                )
             self.conn.commit()
 
     def close(self) -> None:
         with self._lock:
             self.conn.close()
 
-    def upsert(self, revid: int, label: str, note: str = "", source: str = "") -> None:
+    def upsert(
+        self,
+        revid: int,
+        label: str,
+        note: str = "",
+        source: str = "",
+        annotator: str = "",
+    ) -> None:
         if label not in {"bad", "good", "skip"}:
             raise ValueError("label must be bad, good, or skip")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
         with self._lock:
             self.conn.execute(
-                "INSERT INTO labels(revid,label,note,source,updated_at) VALUES(?,?,?,?,?) "
+                "INSERT INTO labels(revid,label,note,source,annotator,updated_at) "
+                "VALUES(?,?,?,?,?,?) "
                 "ON CONFLICT(revid) DO UPDATE SET label=excluded.label, "
-                "note=excluded.note, source=excluded.source, updated_at=excluded.updated_at",
-                (int(revid), label, note[:2000], source[:200], now),
+                "note=excluded.note, source=excluded.source, "
+                "annotator=excluded.annotator, updated_at=excluded.updated_at",
+                (
+                    int(revid),
+                    label,
+                    note[:2000],
+                    source[:200],
+                    annotator[:255],
+                    now,
+                ),
             )
             self.conn.commit()
 
@@ -91,6 +116,7 @@ class AnnotationStore:
                             "label": row["label"],
                             "note": row["note"],
                             "source": row["source"],
+                            "annotator": row["annotator"],
                             "updated_at": row["updated_at"],
                         },
                         ensure_ascii=False,

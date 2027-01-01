@@ -10,18 +10,33 @@ Labels are stored in SQLite and can be exported to JSONL.
 from __future__ import annotations
 
 import argparse
-import base64
 import hmac
 import json
 import mimetypes
 import os
+import secrets
+import time
 import webbrowser
 from datetime import datetime, timezone
+from html import escape as html_escape
+from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from vandalbot.annotation import AnnotationStore, load_queue
+from vandalbot.oauth_login import (
+    OAuthError,
+    OAuthSettings,
+    build_authorization_url,
+    check_access,
+    create_session,
+    exchange_code,
+    fetch_profile,
+    new_pkce_pair,
+    sign_session,
+    verify_session,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 STATIC = ROOT / "annotator"
@@ -103,6 +118,7 @@ class AnnotationApp:
             **item,
             "label": row.get("label"),
             "note": row.get("note", ""),
+            "annotator": row.get("annotator", ""),
             "updated_at": row.get("updated_at", ""),
         }
 
@@ -112,50 +128,97 @@ class AnnotationApp:
 
 class Handler(BaseHTTPRequestHandler):
     app: AnnotationApp
-    auth: tuple[str, str] | None = None
+    auth_mode: str = "none"
+    oauth: OAuthSettings | None = None
     server_version = "zhwiki-annotator/0.1"
 
     def log_message(self, fmt, *args):  # quieter console
         return
 
     # ---------------------------------------------------------------- helpers
-    def _authorized(self) -> bool:
-        if not self.auth:
-            return True
-        header = self.headers.get("Authorization", "")
-        if not header.startswith("Basic "):
-            return False
+    def _cookie(self, name: str) -> str | None:
+        raw = self.headers.get("Cookie")
+        if not raw:
+            return None
+        jar = SimpleCookie()
         try:
-            decoded = base64.b64decode(header[6:]).decode("utf-8")
-            user, password = decoded.split(":", 1)
-        except (ValueError, UnicodeDecodeError):
-            return False
-        expected_user, expected_password = self.auth
-        return hmac.compare_digest(user, expected_user) and hmac.compare_digest(
-            password, expected_password
-        )
+            jar.load(raw)
+        except CookieError:
+            return None
+        morsel = jar.get(name)
+        return morsel.value if morsel else None
 
-    def _require_auth(self) -> bool:
-        if self._authorized():
+    def _cookie_headers(
+        self, name: str, value: str, max_age: int
+    ) -> list[tuple[str, str]]:
+        cookie = SimpleCookie()
+        cookie[name] = value
+        morsel = cookie[name]
+        morsel["path"] = "/"
+        morsel["max-age"] = str(max(0, int(max_age)))
+        morsel["httponly"] = True
+        morsel["samesite"] = "Lax"
+        if self.oauth is not None and self.oauth.secure_cookies:
+            morsel["secure"] = True
+        return [("Set-Cookie", morsel.OutputString())]
+
+    def _session(self) -> dict | None:
+        if self.auth_mode != "oauth":
+            return {"u": "local", "g": [], "exp": 0}
+        if self.oauth is None:
+            return None
+        token = self._cookie("annotator_session")
+        if not token:
+            return None
+        return verify_session(self.oauth.session_secret, token)
+
+    def _same_origin(self) -> bool:
+        origin = self.headers.get("Origin")
+        if not origin:
             return True
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="zhwiki annotator"')
-        body = b"authentication required"
-        self.send_header("Content-Type", "text/plain; charset=utf-8")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-        return False
+        host = self.headers.get("Host", "")
+        return bool(host) and urlparse(origin).netloc == host
 
-    def _send(self, status: int, body: bytes, content_type: str, extra: dict | None = None):
+    def _send(
+        self,
+        status: int,
+        body: bytes,
+        content_type: str,
+        extra: dict | list[tuple[str, str]] | None = None,
+    ):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
-        for key, value in (extra or {}).items():
+        items = extra.items() if isinstance(extra, dict) else (extra or [])
+        for key, value in items:
             self.send_header(key, value)
         self.end_headers()
         self.wfile.write(body)
+
+    def _redirect(self, location: str, extra: list[tuple[str, str]] | None = None):
+        headers = [("Location", location)]
+        if extra:
+            headers.extend(extra)
+        self._send(302, b"", "text/plain; charset=utf-8", headers)
+
+    def _html_page(
+        self,
+        status: int,
+        title: str,
+        body: str,
+        extra: list[tuple[str, str]] | None = None,
+    ):
+        document = f"""<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html_escape(title)}</title>
+<style>body{{font-family:system-ui,sans-serif;max-width:640px;margin:64px auto;padding:0 20px;line-height:1.7;color:#222}}
+a{{color:#2563eb}}</style></head>
+<body><h1>{html_escape(title)}</h1>{body}</body></html>"""
+        self._send(
+            status, document.encode("utf-8"), "text/html; charset=utf-8", extra
+        )
 
     def _json(self, status: int, payload: dict):
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -178,6 +241,129 @@ class Handler(BaseHTTPRequestHandler):
         mime = mimetypes.guess_type(str(target))[0] or "application/octet-stream"
         self._send(200, target.read_bytes(), mime)
 
+    def _login_page(self):
+        groups = (
+            html_escape("、".join(self.oauth.allowed_groups))
+            if self.oauth is not None
+            else "extendedconfirmed、sysop"
+        )
+        body = (
+            f"<p>此工具只開放給 {groups} 群組使用。</p>"
+            "<p>請以 MediaWiki 帳號登入；系統會檢查你的使用者群組。</p>"
+            '<p><a href="/oauth/start">使用 MediaWiki 帳號登入</a></p>'
+        )
+        self._html_page(200, "登入 zhwiki 標註工具", body)
+
+    def _serve_index(self, session: dict):
+        text = (STATIC / "index.html").read_text(encoding="utf-8")
+        user = str(session.get("u") or "")
+        groups = [str(group) for group in (session.get("g") or [])]
+        label = ""
+        if self.auth_mode == "oauth" and user:
+            allowed = [
+                group
+                for group in groups
+                if self.oauth is not None and group in self.oauth.allowed_groups
+            ]
+            label = user + ("（" + "、".join(allowed) + "）" if allowed else "")
+        prefix = html_escape(label) + " · " if label else ""
+        text = text.replace("<!--USER-->", prefix)
+        self._send(200, text.encode("utf-8"), "text/html; charset=utf-8")
+
+    def _oauth_start(self):
+        if self.auth_mode != "oauth" or self.oauth is None:
+            self._redirect("/")
+            return
+        state = secrets.token_urlsafe(32)
+        verifier, challenge = new_pkce_pair()
+        pending = sign_session(
+            self.oauth.session_secret,
+            {"state": state, "verifier": verifier, "exp": int(time.time()) + 600},
+        )
+        headers = self._cookie_headers("annotator_oauth", pending, 600)
+        self._redirect(build_authorization_url(self.oauth, state, challenge), headers)
+
+    def _oauth_callback(self, query: dict[str, list[str]]):
+        if self.auth_mode != "oauth" or self.oauth is None:
+            self._redirect("/")
+            return
+        clear = self._cookie_headers("annotator_oauth", "", 0)
+        error = (query.get("error") or [""])[0]
+        if error:
+            body = (
+                f"<p>授權未完成：{html_escape(error)}</p>"
+                '<p><a href="/login">返回登入</a></p>'
+            )
+            self._html_page(403, "登入取消", body, clear)
+            return
+        code = (query.get("code") or [""])[0]
+        state = (query.get("state") or [""])[0]
+        token = self._cookie("annotator_oauth")
+        pending = (
+            verify_session(self.oauth.session_secret, token) if token else None
+        )
+        if (
+            not code
+            or not state
+            or pending is None
+            or not hmac.compare_digest(state, str(pending.get("state", "")))
+        ):
+            body = (
+                "<p>OAuth state 驗證失敗，請重新登入。</p>"
+                '<p><a href="/login">返回登入</a></p>'
+            )
+            self._html_page(400, "登入失敗", body, clear)
+            return
+        try:
+            access_token = exchange_code(
+                self.oauth, code, str(pending.get("verifier", ""))
+            )
+            profile = fetch_profile(self.oauth, access_token)
+        except OAuthError as exc:
+            body = (
+                f"<p>MediaWiki OAuth 驗證失敗：{html_escape(str(exc))}</p>"
+                '<p><a href="/login">返回登入</a></p>'
+            )
+            self._html_page(502, "登入失敗", body, clear)
+            return
+        username = str(profile.get("username") or "")
+        groups = [str(group) for group in (profile.get("groups") or [])]
+        reason = check_access(profile, self.oauth.allowed_groups)
+        if reason:
+            if reason == "blocked":
+                detail = "此帳號目前被封鎖，無法使用標註工具。"
+            else:
+                detail = (
+                    f"你的群組（{html_escape('、'.join(groups) or '無')}）不符合要求；"
+                    f"需要 {html_escape('、'.join(self.oauth.allowed_groups))}。"
+                )
+            body = (
+                f"<p>使用者：{html_escape(username)}</p><p>{detail}</p>"
+                '<p><a href="/logout">登出</a></p>'
+            )
+            self._html_page(403, "權限不足", body, clear)
+            return
+        session_token = create_session(
+            self.oauth.session_secret,
+            username,
+            groups,
+            ttl=self.oauth.session_ttl,
+        )
+        headers = self._cookie_headers(
+            "annotator_session", session_token, self.oauth.session_ttl
+        ) + clear
+        self._redirect("/", headers)
+
+    def _logout(self):
+        if self.auth_mode != "oauth":
+            self._redirect("/")
+            return
+        headers = (
+            self._cookie_headers("annotator_session", "", 0)
+            + self._cookie_headers("annotator_oauth", "", 0)
+        )
+        self._redirect("/login", headers)
+
     # ------------------------------------------------------------------- HTTP
     def do_GET(self):
         parsed = urlparse(self.path)
@@ -186,14 +372,41 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/healthz":
             self._send(200, b"ok\n", "text/plain; charset=utf-8")
             return
-        if not self._require_auth():
+        if path == "/login":
+            if self.auth_mode != "oauth" or self._session():
+                self._redirect("/")
+            else:
+                self._login_page()
+            return
+        if path == "/oauth/start":
+            self._oauth_start()
+            return
+        if path == "/oauth/callback":
+            self._oauth_callback(query)
+            return
+        if path == "/logout":
+            self._logout()
+            return
+        session = self._session()
+        if session is None:
+            if path.startswith("/api/"):
+                self._error(401, "authentication required")
+            else:
+                self._redirect("/login")
             return
         self.app.reload_if_changed()
         if path in {"/", "/index.html"}:
-            self._static("index.html")
+            self._serve_index(session)
             return
         if path.startswith("/static/"):
             self._static(path[len("/static/"):])
+            return
+        if path == "/api/me":
+            self._json(200, {
+                "ok": True,
+                "user": session.get("u", ""),
+                "groups": session.get("g", []),
+            })
             return
         if path == "/api/items":
             kind = (query.get("filter", ["unlabeled"])[0] or "unlabeled").lower()
@@ -229,6 +442,7 @@ class Handler(BaseHTTPRequestHandler):
                     "label": row["label"],
                     "note": row.get("note", ""),
                     "source": row.get("source", ""),
+                    "annotator": row.get("annotator", ""),
                     "title": item.get("title", ""),
                     "user": item.get("user", ""),
                     "timestamp": item.get("timestamp", ""),
@@ -242,7 +456,12 @@ class Handler(BaseHTTPRequestHandler):
         self._error(404, "not found")
 
     def do_POST(self):
-        if not self._require_auth():
+        session = self._session()
+        if session is None:
+            self._error(401, "authentication required")
+            return
+        if not self._same_origin():
+            self._error(403, "cross-origin request rejected")
             return
         self.app.reload_if_changed()
         parsed = urlparse(self.path)
@@ -272,16 +491,29 @@ class Handler(BaseHTTPRequestHandler):
             self._error(404, "unknown revid")
             return
         note = str(payload.get("note", ""))[:2000]
-        self.app.store.upsert(revid, label, note=note, source=item.get("source", ""))
+        annotator = str(session.get("u") or "")
+        self.app.store.upsert(
+            revid,
+            label,
+            note=note,
+            source=item.get("source", ""),
+            annotator=annotator,
+        )
         self.app.annotations[revid] = {
             "revid": revid, "label": label, "note": note,
             "source": item.get("source", ""),
+            "annotator": annotator,
             "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         }
         self._json(200, {"ok": True, "stats": self.app.stats()})
 
     def do_DELETE(self):
-        if not self._require_auth():
+        session = self._session()
+        if session is None:
+            self._error(401, "authentication required")
+            return
+        if not self._same_origin():
+            self._error(403, "cross-origin request rejected")
             return
         parsed = urlparse(self.path)
         if parsed.path != "/api/label":
@@ -304,8 +536,12 @@ def main() -> int:
     parser.add_argument("--db", default="data/annotations.sqlite3")
     parser.add_argument("--host", default=os.environ.get("ANNOTATOR_HOST", "127.0.0.1"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8765")))
-    parser.add_argument("--auth-user", default=os.environ.get("ANNOTATOR_USER", "annotator"))
-    parser.add_argument("--auth-password", default=os.environ.get("ANNOTATOR_PASSWORD", ""))
+    parser.add_argument(
+        "--auth",
+        choices=("none", "oauth"),
+        default="none",
+        help="none for localhost; oauth for public use",
+    )
     parser.add_argument("--limit", type=int, default=0, help="0 = whole file")
     parser.add_argument("--shuffle", action="store_true")
     parser.add_argument("--export", metavar="PATH", help="export labels and exit")
@@ -329,16 +565,30 @@ def main() -> int:
         shuffle=args.shuffle,
     )
     Handler.app = app
-    Handler.auth = (args.auth_user, args.auth_password) if args.auth_password else None
-    if args.host not in {"127.0.0.1", "localhost"} and not args.auth_password:
-        print("WARNING: public bind without ANNOTATOR_PASSWORD; set one before exposing")
+    if args.auth == "oauth":
+        settings = OAuthSettings.from_env()
+        if settings is None:
+            print(
+                "OAuth settings missing; set ANNOTATOR_OAUTH_CLIENT_ID, "
+                "ANNOTATOR_OAUTH_CLIENT_SECRET, and ANNOTATOR_OAUTH_REDIRECT_URI"
+            )
+            store.close()
+            return 2
+        Handler.oauth = settings
+        Handler.auth_mode = "oauth"
+    else:
+        if args.host not in {"127.0.0.1", "localhost"}:
+            print("refusing to expose the annotator without OAuth; use --auth oauth")
+            store.close()
+            return 2
+        Handler.oauth = None
+        Handler.auth_mode = "none"
     server = ThreadingHTTPServer((args.host, args.port), Handler)
     url = f"http://{args.host}:{args.port}/"
     print(f"queue={len(items)} db={args.db}")
     print(f"open {url}")
     print("keys: 1/a=bad  2/d=good  s/space=skip  u=undo  arrows=navigate")
-    if Handler.auth:
-        print("basic auth enabled")
+    print(f"auth={Handler.auth_mode}")
     if args.open:
         try:
             webbrowser.open(url)
