@@ -129,13 +129,14 @@ class TalkArchiver:
         new_source = join_sections(preamble, remaining)
         summary = "存檔：" + "、".join(f"[[{title}]]" for title in target_titles)
         try:
-            self.client.edit(
+            result = self.client.edit(
                 title=source_title,
                 text=new_source,
                 summary=summary,
                 baserevid=int(source.get("lastrevid", 0) or 0) or None,
                 bot=True,
             )
+            LOG.info("talk archive source edit %s -> %s", source_title, result)
         except BotError as exc:
             LOG.warning("talk archive source edit failed for %s: %s", user, exc)
             return 0
@@ -162,13 +163,14 @@ class TalkArchiver:
         )
         summary = "存檔：移入舊討論"
         try:
-            self.client.edit(
+            result = self.client.edit(
                 title=title,
                 text=new_content,
                 summary=summary,
                 baserevid=int(page.get("lastrevid", 0) or 0) if page else None,
                 bot=True,
             )
+            LOG.info("talk archive target edit %s -> %s", title, result)
         except BotError as exc:
             LOG.warning("talk archive target edit failed for %s: %s", title, exc)
             return False
