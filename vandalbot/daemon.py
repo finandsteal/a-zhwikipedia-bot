@@ -34,6 +34,7 @@ from .features import FeatureBundle
 from .pipeline import (
     ScoredEdit,
     build_bundle,
+    load_model,
     load_runtime,
     model_exists,
     score_bundles,
@@ -119,6 +120,31 @@ class VandalBotDaemon:
             )
         else:
             self.model, self.thresholds, self.lta = load_runtime(config)
+        self.ab_model = None
+        self.ab_thresholds = None
+        self.ab_auto = None
+        self.ab_log_path = None
+        if config.ab_test.enabled:
+            try:
+                self.ab_model, self.ab_thresholds = load_model(
+                    config, config.ab_test.as_model_config()
+                )
+                base_auto = (
+                    config.ab_test.auto_threshold
+                    if config.ab_test.auto_threshold is not None
+                    else self.ab_thresholds.auto
+                )
+                self.ab_auto = max(0.50, float(base_auto))
+                self.ab_log_path = config.resolve(config.ab_test.log_file)
+                self.ab_log_path.parent.mkdir(parents=True, exist_ok=True)
+                LOG.info(
+                    "A/B shadow model loaded label=%s auto=%.4f ready=%s",
+                    config.ab_test.label,
+                    self.ab_auto,
+                    self.ab_thresholds.ready,
+                )
+            except Exception as exc:
+                LOG.error("A/B shadow model failed to load: %s", exc)
         self.engine = DecisionEngine(
             config,
             self.thresholds,
@@ -189,6 +215,57 @@ class VandalBotDaemon:
             LOG.critical("run page %s says stop", page)
             return True
         return False
+
+    def _log_ab(
+        self,
+        edit: Edit,
+        decision: Decision,
+        primary_score: float,
+        primary_logit: float,
+        ab_score: float | None,
+        ab_logit: float | None,
+    ) -> None:
+        log_path = getattr(self, "ab_log_path", None)
+        ab_model = getattr(self, "ab_model", None)
+        ab_thresholds = getattr(self, "ab_thresholds", None)
+        ab_auto = getattr(self, "ab_auto", None)
+        if (
+            log_path is None
+            or ab_model is None
+            or ab_thresholds is None
+            or ab_auto is None
+            or ab_score is None
+        ):
+            return
+        record = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "revid": edit.revid,
+            "parentid": edit.parentid,
+            "title": edit.title,
+            "user": edit.user,
+            "edit_timestamp": edit.timestamp,
+            "primary_score": round(float(primary_score), 6),
+            "primary_logit": round(float(primary_logit), 4),
+            "primary_action": decision.action,
+            "primary_threshold": round(float(decision.threshold), 6),
+            "primary_auto": round(
+                float(self.thresholds.effective_auto(self.config)), 6
+            ),
+            "ab_label": self.config.ab_test.label,
+            "ab_score": round(float(ab_score), 6),
+            "ab_logit": (
+                round(float(ab_logit), 4) if ab_logit is not None else None
+            ),
+            "ab_threshold": round(float(ab_auto), 6),
+            "ab_ready": bool(ab_thresholds.ready),
+            "ab_above_threshold": bool(ab_score >= ab_auto),
+            "reasons": list(decision.reasons),
+        }
+        try:
+            with log_path.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+        except OSError as exc:
+            LOG.warning("A/B shadow log write failed: %s", exc)
 
     def _install_signals(self) -> None:
         def handler(signum, _frame):
@@ -537,10 +614,23 @@ class VandalBotDaemon:
         else:
             logits, scores = score_bundles(self.model, self.thresholds.calibration, bundles)
         stats.scored = len(bundles)
+        ab_logits = None
+        ab_scores = None
+        ab_model = getattr(self, "ab_model", None)
+        ab_thresholds = getattr(self, "ab_thresholds", None)
+        if ab_model is not None and ab_thresholds is not None:
+            try:
+                ab_logits, ab_scores = score_bundles(
+                    ab_model, ab_thresholds.calibration, bundles
+                )
+            except Exception as exc:
+                LOG.warning("A/B shadow scoring failed: %s", exc)
         counts = stats.actions or {}
-        for (edit, diff, lta, bundle, _old, content), logit, score in zip(
-            contexts, logits, scores
-        ):
+        for index, (
+            (edit, diff, lta, bundle, _old, content),
+            logit,
+            score,
+        ) in enumerate(zip(contexts, logits, scores)):
             decision = self.engine.decide(
                 edit,
                 diff,
@@ -558,6 +648,14 @@ class VandalBotDaemon:
                     lta_rules=decision.lta_rules,
                     threshold=decision.threshold,
                 )
+            self._log_ab(
+                edit,
+                decision,
+                float(score),
+                float(logit),
+                float(ab_scores[index]) if ab_scores is not None else None,
+                float(ab_logits[index]) if ab_logits is not None else None,
+            )
             scored = ScoredEdit(
                 edit=edit,
                 diff=diff,
@@ -627,6 +725,11 @@ def check_config(config: Config) -> int:
             load_runtime(config)
         except (ModelError, ValueError) as exc:
             problems.append(str(exc))
+    if config.ab_test.enabled:
+        try:
+            load_model(config, config.ab_test.as_model_config())
+        except Exception as exc:
+            problems.append(f"A/B baseline model unavailable: {exc}")
     if config.policy.dry_run is False and config.auth.mode == "none":
         problems.append("write mode requires auth.mode=oauth2 or botpassword")
     if config.policy.trial_mode and not (

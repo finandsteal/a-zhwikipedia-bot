@@ -130,6 +130,21 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 - 嚴格依 `precision ≥ 0.99 / recall ≥ 0.10` 的標準，validation 選到的門檻約 `0.907`（precision 1.0、recall 0.0227），訓練器的自動檢查因此仍記為 **`ready=false`**。2026-12-23 操作者明確要求把部署模型的 `thresholds.ready` 設為 `true`，並以 `auto=0.95` 運作（validation precision 1.0 / recall 0.0057；config 不再使用 `allow_unready_model` override）。`trial_mode=true` 不變，自動回退只會在 canary 頁面發生。新模型在 0.95 的 holdout 結果是 2026-12-16 1 TP / 0 FP、2026-12-17 1 TP / 0 FP、live 0 TP / 1 FP。
 - 2026-12-22 的前版 CUDA transformer 實驗（單獨 AP 0.3712 / AUC 0.7411；與前版 4-DAN 混合後 2026-12-16 AP 0.4278 / AUC 0.7882、2026-12-17 AP 0.4114、live AP 0.1567）未包含這版的 context 特徵，也未重新部署；2026-12-23 起 transformer 的訓練與推論輸入也改為變更段落格式。詳見 [docs/TRANSFORMER.md](docs/TRANSFORMER.md)。完整新舊比較見 `artifacts/context_comparison.json`，前版見 `artifacts/production_comparison.json`。
 
+## Live shadow A/B（現行模型 vs 舊 production 模型）
+
+`config/config.toml` 的 `[ab_test]` 開啟後，daemon 會讓現行模型與舊模型同時為每一筆 live
+候選評分；**現行模型仍是唯一會動作的模型**，舊模型只做 shadow。每筆候選會寫入
+`reports/ab_shadow.jsonl`，包含兩邊的 score/logit、threshold、`primary_action`、
+`ab_ready`、`ab_above_threshold` 等欄位，供之後做配對分析。
+
+- 目前 baseline 是 `artifacts/ensemble_previous`，即 commit `e1b27ec` 的上一版 production
+  ensemble（無 context）。這個目錄不進 git，需用
+  `python -m tools.materialize_old_ensemble --commit e1b27ec --out artifacts/ensemble_previous`
+  產生，並上傳到 Toolforge。
+- 2026-12-21–22 live holdout（928 筆、49 正）的初步 ranking 比較：現行模型 AP 0.1282 /
+  AUC 0.7118，舊 production 模型 AP 0.1094 / AUC 0.7057。兩者都是 shadow/ranking 比較；
+  真正的隨機 action A/B 仍需社群與 BRFA 同意。
+
 ## 舊模型與歷史實驗（重訓前）
 
 > 以下保留重訓前的舊模型結果與實驗紀錄；現行模型以「目前模型表現（2026-12-23 重訓後）」為準。

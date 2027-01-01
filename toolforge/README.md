@@ -129,6 +129,19 @@ scp /tmp/splits_ctx_big.tar.gz <user>@login.toolforge.org:/tmp/
 tar -C /data/project/<tool>/app/data -xzf /tmp/splits_ctx_big.tar.gz
 ```
 
+Live shadow A/B 目前用 `artifacts/ensemble_previous` 作舊 production baseline（commit
+`e1b27ec`）。本機先產生並上傳：
+
+```bash
+python -m tools.materialize_old_ensemble --commit e1b27ec --out artifacts/ensemble_previous
+tar -C artifacts -czf /tmp/ensemble_previous.tar.gz ensemble_previous
+scp /tmp/ensemble_previous.tar.gz <user>@login.toolforge.org:/tmp/
+# Toolforge（become <tool> 後）
+tar -C /data/project/<tool>/app/artifacts -xzf /tmp/ensemble_previous.tar.gz
+```
+
+`[ab_test]` 只會讓舊模型 shadow 評分並寫入 `reports/ab_shadow.jsonl`，不會改變現行動作。
+
 切換 trial mode（會修改 `config/config.toml` 並重啟 `vandal-bot`）：
 
 ```bash

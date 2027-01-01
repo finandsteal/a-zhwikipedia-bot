@@ -52,6 +52,32 @@ class ModelConfig:
 
 
 @dataclass(frozen=True)
+class AbTestConfig:
+    """Optional shadow model for live paired A/B scoring."""
+
+    enabled: bool = False
+    label: str = "old"
+    kind: str = "dan"
+    ensemble_dir: str = "artifacts/ensemble_previous"
+    path: str = "artifacts/model.npz"
+    vocab_path: str = "artifacts/vocab.json"
+    meta_path: str = "artifacts/feature_meta.json"
+    thresholds_path: str = "artifacts/thresholds.json"
+    auto_threshold: float | None = None
+    log_file: str = "reports/ab_shadow.jsonl"
+
+    def as_model_config(self) -> ModelConfig:
+        return ModelConfig(
+            kind=self.kind,
+            ensemble_dir=self.ensemble_dir,
+            path=self.path,
+            vocab_path=self.vocab_path,
+            meta_path=self.meta_path,
+            thresholds_path=self.thresholds_path,
+        )
+
+
+@dataclass(frozen=True)
 class PolicyConfig:
     enabled: bool = True
     # dry_run=True performs every read and score, but no write.
@@ -235,6 +261,7 @@ class Config:
     feedback: FeedbackConfig = field(default_factory=FeedbackConfig)
     feed: FeedConfig = field(default_factory=FeedConfig)
     talk_archive: TalkArchiveConfig = field(default_factory=TalkArchiveConfig)
+    ab_test: AbTestConfig = field(default_factory=AbTestConfig)
 
     def validate(self) -> None:
         if self.wiki.maxlag < 0:
@@ -330,6 +357,16 @@ class Config:
             raise ConfigError("feedback.promotion_tolerance must be >= 0")
         if self.feedback.auto_undo_interval_seconds < 1:
             raise ConfigError("feedback.auto_undo_interval_seconds must be >= 1")
+        if self.ab_test.kind not in {"dan", "ensemble"}:
+            raise ConfigError("ab_test.kind must be dan or ensemble")
+        if not self.ab_test.label.strip():
+            raise ConfigError("ab_test.label must not be empty")
+        if self.ab_test.auto_threshold is not None and not (
+            0.0 <= self.ab_test.auto_threshold <= 1.0
+        ):
+            raise ConfigError("ab_test.auto_threshold must be between 0 and 1")
+        if self.ab_test.enabled and not self.ab_test.log_file.strip():
+            raise ConfigError("ab_test.log_file must not be empty when enabled")
 
     @property
     def project_root(self) -> Path:
@@ -357,6 +394,7 @@ _SECTIONS: dict[str, type] = {
     "feedback": FeedbackConfig,
     "feed": FeedConfig,
     "talk_archive": TalkArchiveConfig,
+    "ab_test": AbTestConfig,
 }
 
 

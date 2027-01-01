@@ -131,3 +131,14 @@ auto_undo_interval_seconds = 300
 month_min_improvement = 0.0005
 min_improvement = 0.001
 promotion_tolerance = 0.002
+
+[ab_test]
+enabled = false
+label = "old_prod"
+kind = "ensemble"
+ensemble_dir = "artifacts/ensemble_previous"
+path = "artifacts/model.npz"
+vocab_path = "artifacts/vocab.json"
+meta_path = "artifacts/feature_meta.json"
+thresholds_path = "artifacts/thresholds.json"
+log_file = "reports/ab_shadow.jsonl"

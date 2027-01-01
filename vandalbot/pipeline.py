@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .config import Config
+from .config import Config, ModelConfig
 from .diff import DiffText, extract_diff
 from .ensemble import EnsembleModel
 from .errors import ModelError
@@ -61,8 +61,10 @@ def score_bundles(
     return logits, scores
 
 
-def _load_ensemble(config: Config) -> tuple[EnsembleModel, Thresholds]:
-    base = config.resolve(config.model.ensemble_dir)
+def _load_ensemble(
+    config: Config, model_config: ModelConfig
+) -> tuple[EnsembleModel, Thresholds]:
+    base = config.resolve(model_config.ensemble_dir)
     manifest_path = base / "manifest.json"
     thresholds_path = base / "thresholds.json"
     if not manifest_path.is_file():
@@ -107,16 +109,29 @@ def _load_ensemble(config: Config) -> tuple[EnsembleModel, Thresholds]:
     return EnsembleModel(members, weights), thresholds
 
 
-def load_runtime(config: Config) -> tuple[DANModel | EnsembleModel, Thresholds, LtaMatcher]:
-    if config.model.kind == "ensemble":
-        model, thresholds = _load_ensemble(config)
-    else:
+def load_model(
+    config: Config, model_config: ModelConfig | None = None
+) -> tuple[DANModel | EnsembleModel, Thresholds]:
+    model_config = model_config or config.model
+    if model_config.kind == "ensemble":
+        return _load_ensemble(config, model_config)
+    if model_config.kind == "dan":
         model = DANModel.load(
-            config.resolve(config.model.path),
-            config.resolve(config.model.vocab_path),
-            config.resolve(config.model.meta_path),
+            config.resolve(model_config.path),
+            config.resolve(model_config.vocab_path),
+            config.resolve(model_config.meta_path),
         )
-        thresholds = Thresholds.load(config.resolve(config.model.thresholds_path))
+        thresholds = Thresholds.load(
+            config.resolve(model_config.thresholds_path)
+        )
+        return model, thresholds
+    raise ModelError(
+        f"unsupported model kind for scoring: {model_config.kind}"
+    )
+
+
+def load_runtime(config: Config) -> tuple[DANModel | EnsembleModel, Thresholds, LtaMatcher]:
+    model, thresholds = load_model(config)
     rules_path = config.resolve(config.lta.rules_path)
     lta = LtaMatcher.from_path(rules_path, enabled=config.lta.enabled)
     return model, thresholds, lta

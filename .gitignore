@@ -21,6 +21,7 @@ STOP
 artifacts_*/
 artifacts/*.npz.tmp
 artifacts/.ensemble_*/
+artifacts/ensemble_previous/
 dist/
 chatlog/
 
