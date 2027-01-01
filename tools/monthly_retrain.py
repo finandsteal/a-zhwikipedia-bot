@@ -31,7 +31,13 @@ from tools.collect_feedback import (
     write_feedback_labels,
 )
 from vandalbot.config import AuthConfig, load_config
-from vandalbot.types import Edit
+from vandalbot.live_ab import (
+    compare_live_ab,
+    evaluate_live_ab,
+    label_records,
+    load_shadow_records,
+)
+from vandalbot.types import Edit, parse_timestamp
 from vandalbot.update_check import compare_models
 from vandalbot.wiki import MediaWikiClient
 
@@ -545,6 +551,161 @@ def _promote(staging: Path, final: Path, project_root: Path) -> None:
         raise
 
 
+def _candidate_dir(config) -> Path:
+    return config.resolve(config.ab_test.candidate_dir)
+
+
+def _stage_candidate(
+    staging: Path,
+    candidate_dir: Path,
+    project_root: Path,
+    metadata: dict,
+) -> None:
+    if candidate_dir.exists():
+        raise RuntimeError(f"candidate already exists: {candidate_dir}")
+    old_prefix = _relative(staging, project_root)
+    new_prefix = _relative(candidate_dir, project_root)
+    _rewrite_member_paths(staging, old_prefix, new_prefix)
+    (staging / "pending.json").write_text(
+        json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    candidate_dir.parent.mkdir(parents=True, exist_ok=True)
+    staging.rename(candidate_dir)
+
+
+def _load_pending_candidate(config) -> dict | None:
+    candidate = _candidate_dir(config)
+    pending = candidate / "pending.json"
+    manifest = candidate / "manifest.json"
+    if not pending.is_file() or not manifest.is_file():
+        if candidate.exists():
+            raise RuntimeError(
+                f"candidate directory is incomplete: {candidate}"
+            )
+        return None
+    try:
+        metadata = json.loads(pending.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"could not read pending candidate: {exc}") from exc
+    return {"directory": candidate, "metadata": metadata}
+
+
+def _write_candidate_report(report_dir: Path, payload: dict) -> None:
+    report_dir.mkdir(parents=True, exist_ok=True)
+    (report_dir / "candidate_live_ab.json").write_text(
+        json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    with (report_dir / "candidate_live_ab_history.jsonl").open(
+        "a", encoding="utf-8"
+    ) as handle:
+        handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+
+def _resolve_pending_candidate(
+    config,
+    client: MediaWikiClient,
+    report_dir: Path,
+    *,
+    no_promote: bool = False,
+    now: datetime | None = None,
+) -> dict | None:
+    pending = _load_pending_candidate(config)
+    if pending is None:
+        return None
+    candidate_dir: Path = pending["directory"]
+    metadata = pending["metadata"]
+    now_dt = now or datetime.now(timezone.utc)
+    created_raw = metadata.get("created_at")
+    if created_raw:
+        created = parse_timestamp(str(created_raw))
+    else:
+        created = datetime.fromtimestamp(
+            (candidate_dir / "pending.json").stat().st_mtime,
+            tz=timezone.utc,
+        )
+    age_days = max(0.0, (now_dt - created).total_seconds() / 86_400)
+    report = {
+        "evaluated_at": now_dt.isoformat(timespec="seconds"),
+        "candidate_created_at": created.isoformat(timespec="seconds"),
+        "age_days": round(age_days, 2),
+        "offline": metadata,
+        "live": {},
+        "decision": {
+            "promote": False,
+            "reason": "candidate_observation_period_not_elapsed",
+        },
+        "action": "kept",
+    }
+    if age_days >= config.ab_test.candidate_min_observation_days:
+        records = load_shadow_records(
+            config.resolve(config.ab_test.log_file),
+            label="candidate",
+            since=created.isoformat(timespec="seconds"),
+        )
+        revids = [int(record["revid"]) for record in records]
+        revisions = (
+            client.get_revisions(revids, content=False) if revids else {}
+        )
+        labeled = label_records(
+            records,
+            revisions,
+            min_age_days=config.ab_test.candidate_min_label_age_days,
+            now=now_dt.timestamp(),
+        )
+        live_report = evaluate_live_ab(labeled)
+        promote, reason = compare_live_ab(
+            live_report,
+            min_rows=config.ab_test.candidate_min_rows,
+            min_positives=config.ab_test.candidate_min_positives,
+            min_improvement=config.ab_test.candidate_min_improvement,
+            auc_tolerance=config.ab_test.candidate_auc_tolerance,
+        )
+        report["live"] = live_report
+        report["decision"] = {"promote": promote, "reason": reason}
+        if not promote and reason == "insufficient_live_labels":
+            if age_days < config.ab_test.candidate_max_observation_days:
+                _write_candidate_report(report_dir, report)
+                print(
+                    "candidate kept: insufficient_live_labels",
+                    flush=True,
+                )
+                return report
+            report["decision"]["reason"] = "live_labels_insufficient_timeout"
+        if no_promote:
+            report["action"] = "kept"
+            report["decision"]["reason"] = "promotion_disabled_by_flag"
+            _write_candidate_report(report_dir, report)
+            print("candidate kept: promotion_disabled_by_flag", flush=True)
+            return report
+        if promote:
+            metrics_path = candidate_dir / "metrics.json"
+            if metrics_path.is_file():
+                metrics = json.loads(
+                    metrics_path.read_text(encoding="utf-8")
+                )
+                metrics["live_ab"] = live_report
+                metrics["live_ab_decision"] = reason
+                metrics_path.write_text(
+                    json.dumps(metrics, ensure_ascii=False, indent=2),
+                    encoding="utf-8",
+                )
+            final = config.resolve(config.model.ensemble_dir)
+            _promote(candidate_dir, final, config.project_root)
+            pending_final = final / "pending.json"
+            if pending_final.is_file():
+                pending_final.unlink()
+            report["action"] = "promoted"
+        else:
+            shutil.rmtree(candidate_dir)
+            report["action"] = "rejected"
+    _write_candidate_report(report_dir, report)
+    print(
+        f"candidate {report['action']}: {report['decision']['reason']}",
+        flush=True,
+    )
+    return report
+
+
 def _write_report(report_dir: Path, payload: dict) -> None:
     report_dir.mkdir(parents=True, exist_ok=True)
     (report_dir / "retrain.json").write_text(
@@ -574,6 +735,18 @@ def main(argv: list[str] | None = None) -> int:
     report_dir = config.resolve(config.report.dir)
 
     client = MediaWikiClient(config.wiki, AuthConfig(mode="none"), allow_writes=False)
+    candidate_evaluation = _resolve_pending_candidate(
+        config, client, report_dir, no_promote=args.no_promote
+    )
+    if (
+        candidate_evaluation is not None
+        and candidate_evaluation.get("action") == "kept"
+    ):
+        print(
+            "pending candidate is still being observed; leaving model unchanged",
+            flush=True,
+        )
+        return 0
     labels_path = (
         Path(args.labels_file)
         if args.labels_file
@@ -716,16 +889,29 @@ def main(argv: list[str] | None = None) -> int:
         tolerance=feedback.promotion_tolerance,
         min_improvement=feedback.min_improvement,
     )
-    promote, reason = decision.promote, decision.reason
+    offline_reason = decision.reason
     promoted = False
-    if promote and not args.no_promote:
-        _promote(staging, final, project_root)
-        promoted = True
-        print("promoted new ensemble", flush=True)
+    staged_candidate = False
+    candidate_dir = _candidate_dir(config)
+    if decision.promote and not args.no_promote:
+        metadata = {
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "label": "candidate",
+            "offline_reason": offline_reason,
+            "candidate": candidate,
+            "current": current,
+            "accepted_months": sorted(accepted_months),
+        }
+        _stage_candidate(staging, candidate_dir, project_root, metadata)
+        staged_candidate = True
+        reason = "staged_for_live_ab"
+        print("staged new candidate for live A/B", flush=True)
     else:
-        if promote and args.no_promote:
+        if decision.promote and args.no_promote:
             reason = "promotion_disabled_by_flag"
-        print(f"not promoted: {reason}", flush=True)
+        else:
+            reason = offline_reason
+        print(f"not staged/promoted: {reason}", flush=True)
 
     payload = {
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -737,15 +923,23 @@ def main(argv: list[str] | None = None) -> int:
         "rejected_months": sorted(set(all_months) - accepted_months),
         "auto_threshold": auto_threshold,
         "preserve_auto_threshold": feedback.preserve_auto_threshold,
+        "staged_candidate": staged_candidate,
+        "offline_reason": offline_reason,
         "promoted": promoted,
         "reason": reason,
         "candidate": candidate,
         "current": current,
-        "staging": _relative(staging, project_root),
+        "candidate_evaluation": candidate_evaluation,
+        "staging": (
+            _relative(candidate_dir, project_root)
+            if staged_candidate
+            else _relative(staging, project_root)
+        ),
     }
     _write_report(report_dir, payload)
     print(
-        f"retrain done: promoted={promoted} reason={reason} "
+        f"retrain done: staged={staged_candidate} promoted={promoted} "
+        f"reason={reason} "
         f"test_AP={candidate.get('test', {}).get('average_precision', 0):.4f} "
         f"test_P={candidate.get('test', {}).get('precision', 0):.4f} "
         f"test_R={candidate.get('test', {}).get('recall', 0):.4f}"

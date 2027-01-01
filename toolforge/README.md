@@ -118,6 +118,9 @@ toolforge jobs logs vandal-bot
 月份資料按 `tagged_at` 分組，只有讓 probe 模型 validation AP 提升的月份才會進入
 `data/feedback/` 並用於訓練；未提升的月份會放到 `data/feedback_rejected/`。
 
+通過離線門檻的候選會先放到 `artifacts/.ensemble_candidate/`，由 daemon 自動切換成 shadow
+模型；下一次 monthly run 的 live A/B 通過後才替換 `artifacts/ensemble/`。
+
 重訓需要 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl`；這些檔案未追蹤在 git，
 首次部署或重建資料時要另外上傳：
 

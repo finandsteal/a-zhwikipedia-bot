@@ -61,6 +61,27 @@ class AbShadowTests(unittest.TestCase):
         self.assertTrue(record["ab_above_threshold"])
         self.assertEqual(record["primary_auto"], 0.95)
 
+    def test_shadow_signature_switches_to_candidate_and_back(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidate = root / "artifacts" / ".ensemble_candidate"
+            candidate.mkdir(parents=True)
+            daemon = VandalBotDaemon.__new__(VandalBotDaemon)
+            daemon.config = SimpleNamespace(
+                ab_test=AbTestConfig(
+                    enabled=True,
+                    label="old_prod",
+                    candidate_dir="artifacts/.ensemble_candidate",
+                ),
+                resolve=lambda value: root / Path(value),
+            )
+            self.assertEqual(daemon._shadow_signature(), ("baseline", "old_prod"))
+            (candidate / "manifest.json").write_text("{}", encoding="utf-8")
+            (candidate / "pending.json").write_text("{}", encoding="utf-8")
+            self.assertEqual(daemon._shadow_signature()[0], "candidate")
+            (candidate / "pending.json").unlink()
+            self.assertEqual(daemon._shadow_signature(), ("baseline", "old_prod"))
+
 
 if __name__ == "__main__":
     unittest.main()

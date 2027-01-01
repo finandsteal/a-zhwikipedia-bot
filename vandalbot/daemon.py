@@ -28,7 +28,7 @@ from pathlib import Path
 
 from .actions import Executor
 from .cascade import Cascade
-from .config import Config, load_config
+from .config import Config, ModelConfig, load_config
 from .errors import BotError, ConfigError, ModelError, WikiError
 from .features import FeatureBundle
 from .pipeline import (
@@ -124,27 +124,13 @@ class VandalBotDaemon:
         self.ab_thresholds = None
         self.ab_auto = None
         self.ab_log_path = None
-        if config.ab_test.enabled:
-            try:
-                self.ab_model, self.ab_thresholds = load_model(
-                    config, config.ab_test.as_model_config()
-                )
-                base_auto = (
-                    config.ab_test.auto_threshold
-                    if config.ab_test.auto_threshold is not None
-                    else self.ab_thresholds.auto
-                )
-                self.ab_auto = max(0.50, float(base_auto))
-                self.ab_log_path = config.resolve(config.ab_test.log_file)
-                self.ab_log_path.parent.mkdir(parents=True, exist_ok=True)
-                LOG.info(
-                    "A/B shadow model loaded label=%s auto=%.4f ready=%s",
-                    config.ab_test.label,
-                    self.ab_auto,
-                    self.ab_thresholds.ready,
-                )
-            except Exception as exc:
-                LOG.error("A/B shadow model failed to load: %s", exc)
+        self.ab_label = None
+        self.ab_source = None
+        self._shadow_signature_value = None
+        if config.ab_test.log_file.strip():
+            self.ab_log_path = config.resolve(config.ab_test.log_file)
+            self.ab_log_path.parent.mkdir(parents=True, exist_ok=True)
+        self._load_shadow_model()
         self.engine = DecisionEngine(
             config,
             self.thresholds,
@@ -202,6 +188,87 @@ class VandalBotDaemon:
             thresholds.ready,
         )
 
+    def _candidate_dir(self) -> Path:
+        return self.config.resolve(self.config.ab_test.candidate_dir)
+
+    def _shadow_signature(self):
+        candidate = self._candidate_dir()
+        manifest = candidate / "manifest.json"
+        pending = candidate / "pending.json"
+        if manifest.is_file() and pending.is_file():
+            try:
+                manifest_stat = manifest.stat()
+                pending_stat = pending.stat()
+                return (
+                    "candidate",
+                    manifest_stat.st_mtime_ns,
+                    manifest_stat.st_size,
+                    pending_stat.st_mtime_ns,
+                    pending_stat.st_size,
+                )
+            except OSError:
+                return None
+        if self.config.ab_test.enabled:
+            return ("baseline", self.config.ab_test.label)
+        return None
+
+    def _load_shadow_model(self) -> None:
+        signature = self._shadow_signature()
+        self._shadow_signature_value = signature
+        self.ab_model = None
+        self.ab_thresholds = None
+        self.ab_auto = None
+        self.ab_label = None
+        self.ab_source = None
+        if signature is None:
+            return
+        try:
+            if signature[0] == "candidate":
+                model_config = ModelConfig(
+                    kind="ensemble",
+                    ensemble_dir=self.config.ab_test.candidate_dir,
+                )
+                model, thresholds = load_model(self.config, model_config)
+                auto = max(0.50, float(thresholds.auto))
+                label = "candidate"
+                source = "candidate"
+            else:
+                model, thresholds = load_model(
+                    self.config, self.config.ab_test.as_model_config()
+                )
+                base_auto = (
+                    self.config.ab_test.auto_threshold
+                    if self.config.ab_test.auto_threshold is not None
+                    else thresholds.auto
+                )
+                auto = max(0.50, float(base_auto))
+                label = self.config.ab_test.label
+                source = "baseline"
+        except Exception as exc:
+            LOG.error(
+                "A/B shadow model failed to load (%s): %s",
+                signature[0],
+                exc,
+            )
+            return
+        self.ab_model = model
+        self.ab_thresholds = thresholds
+        self.ab_auto = auto
+        self.ab_label = label
+        self.ab_source = source
+        LOG.info(
+            "A/B shadow model loaded source=%s label=%s auto=%.4f ready=%s",
+            source,
+            label,
+            auto,
+            thresholds.ready,
+        )
+
+    def _maybe_reload_shadow_model(self) -> None:
+        if self._shadow_signature() == self._shadow_signature_value:
+            return
+        self._load_shadow_model()
+
     def _run_page_stopped(self) -> bool:
         page = self.config.policy.run_page
         if not page:
@@ -251,7 +318,9 @@ class VandalBotDaemon:
             "primary_auto": round(
                 float(self.thresholds.effective_auto(self.config)), 6
             ),
-            "ab_label": self.config.ab_test.label,
+            "ab_label": getattr(self, "ab_label", None)
+            or self.config.ab_test.label,
+            "ab_source": getattr(self, "ab_source", "baseline"),
             "ab_score": round(float(ab_score), 6),
             "ab_logit": (
                 round(float(ab_logit), 4) if ab_logit is not None else None
@@ -296,6 +365,7 @@ class VandalBotDaemon:
         tick = 0
         while not self.stop_requested:
             self._maybe_reload_model()
+            self._maybe_reload_shadow_model()
             if self.stop_file.exists():
                 LOG.warning("STOP file present; exiting")
                 break

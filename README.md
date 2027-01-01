@@ -137,6 +137,9 @@ GBDT 版本（`config/gbdt.toml`、`artifacts_gbdt/`）使用完整章節變更�
 `reports/ab_shadow.jsonl`，包含兩邊的 score/logit、threshold、`primary_action`、
 `ab_ready`、`ab_above_threshold` 等欄位，供之後做配對分析。
 
+`[ab_test].enabled` 控制靜態舊 production baseline；待升級候選的 live A/B 只要
+`artifacts/.ensemble_candidate/` 存在就會自動啟用。
+
 `ab_above_threshold` 預設使用 baseline 自己的 `thresholds.json` auto；目前舊 production
 baseline 是 `auto=0.995 / ready=false`。若想和現行模型用同一個 operating point 比較，
 可在 `[ab_test]` 設 `auto_threshold = 0.95`；log 內仍保留原始分數，可離線掃描門檻。
@@ -145,6 +148,8 @@ baseline 是 `auto=0.995 / ready=false`。若想和現行模型用同一個 oper
   ensemble（無 context）。這個目錄不進 git，需用
   `python -m tools.materialize_old_ensemble --commit e1b27ec --out artifacts/ensemble_previous`
   產生，並上傳到 Toolforge。
+- 若有待測試的新候選模型（`artifacts/.ensemble_candidate`），daemon 會把 shadow 來源切換成候選
+  模型，log 的 `ab_label` 為 `candidate`；候選被替換或移除後才回到上面的舊 production baseline。
 - 2026-12-21–22 live holdout（928 筆、49 正）的初步 ranking 比較：現行模型 AP 0.1282 /
   AUC 0.7118，舊 production 模型 AP 0.1094 / AUC 0.7057。兩者都是 shadow/ranking 比較；
   真正的隨機 action A/B 仍需社群與 BRFA 同意。
@@ -362,7 +367,7 @@ bash toolforge/start.sh
 
 - `vandal-bot`：continuous job；寫入模式由 `config.toml` 的 `dry_run` / `trial_mode` 控制（目前部署為 `dry_run=false`、`trial_mode=true`）
 - `annotator`：`https://<tool>.toolforge.org/`，MediaWiki OAuth 登入（僅 extendedconfirmed／sysop）；詳見下方「人工標註工具（社群使用）」
-- `monthly-retrain`：每月依討論頁的誤判標記，以 production split 重訓 ensemble；只使用改善 validation AP 的月份，通過安全門檻後自動替換 `artifacts/ensemble/`。重訓資料 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl` 未進 git，Toolforge 上需另行上傳。
+- `monthly-retrain`：每月依討論頁的誤判標記，以 production split 重訓 ensemble；只使用改善 validation AP 的月份。通過離線門檻的模型先放入候選目錄，由 daemon 做 live shadow A/B；下一輪通過 live A/B 才替換 `artifacts/ensemble/`。重訓資料 `data/splits_ctx_big/{train,val_prod,test_prod}.jsonl` 未進 git，Toolforge 上需另行上傳。
 - 啟動／停止所有 jobs：`bash toolforge/start.sh` / `bash toolforge/end.sh`
 - 切換 trial mode：`bash toolforge/trial-mode.sh off`（關閉 canary 限制並重啟 `vandal-bot`）；`on` 可恢復
 - 詳細步驟與注意事項： [toolforge/README.md](toolforge/README.md)
@@ -456,9 +461,25 @@ validation/test 維持 production split 的 `val_prod` / `test_prod`，因此候
 
 `vandalbot/update_check.py` 會比較同一 test split 的新舊模型：只有當 validation AP 至少提升
 `min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，且
-test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才自動替換
-`artifacts/ensemble/`。daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。
-`split.test` 仍必須與現行模型相同，否則 `update_check` 會以 `test_split_mismatch` 拒絕。
+test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，候選才進入
+live A/B 階段。
+
+**候選 live A/B（自升級第二階段）**：通過離線門檻的候選不會立刻替換，而是暫存在
+`artifacts/.ensemble_candidate/`；daemon 會自動發現它，並以目前部署模型為現行模型、候選為
+shadow 模型開始配對評分，寫入 `reports/ab_shadow.jsonl`（`ab_label=candidate`）。
+下一次 `monthly-retrain` 會先評估候選：
+
+- 候選建立後至少觀察 `candidate_min_observation_days`（預設 7 天）。
+- 只使用成熟修訂（`candidate_min_label_age_days`，預設 2 天），標籤為 `mw-reverted` tag。
+- 至少 `candidate_min_rows`（100）筆、`candidate_min_positives`（10）筆正樣本。
+- 候選 live AP 需比現行模型高至少 `candidate_min_improvement`（0.001），且 AUC 不退步超過
+  `candidate_auc_tolerance`（0.002）。
+
+通過才把候選移到 `artifacts/ensemble/`；否則刪除候選並保留現行模型。資料不足時候選會繼續
+shadow，超過 `candidate_max_observation_days`（預設 60 天）仍不足則放棄。候選評估結果寫入
+`reports/candidate_live_ab.json` 與 `reports/candidate_live_ab_history.jsonl`。
+daemon 會自動偵測 manifest 變更並重新載入模型，不需重啟 job。`split.test` 仍必須與現行模型
+相同，否則 `update_check` 會以 `test_split_mismatch` 拒絕。
 
 也可手動比較兩份 metrics：
 

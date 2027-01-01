@@ -174,6 +174,11 @@ ensemble_dir = "artifacts/ensemble"
 - `retrain_train_dataset` / `retrain_val_dataset` / `retrain_test_dataset`：production split 的 train/validation/test（預設 `data/splits_ctx_big/train.jsonl`、`val_prod.jsonl`、`test_prod.jsonl`）
 - `min_recall`：重訓候選在 validation 上至少需要的 recall（預設 0.005；對應目前 operator-ready 的 operating point）
 - `preserve_auto_threshold`：重訓時沿用目前部署模型的 `auto` threshold（預設 true）
+- `[ab_test].candidate_dir`：待 live A/B 的候選模型目錄（預設 `artifacts/.ensemble_candidate`）
+- `candidate_min_observation_days` / `candidate_max_observation_days`：候選至少/最多 shadow 觀察天數（預設 7 / 60）
+- `candidate_min_label_age_days`：live 標籤成熟天數（預設 2）
+- `candidate_min_rows` / `candidate_min_positives`：live A/B 最少樣本數（預設 100 / 10）
+- `candidate_min_improvement` / `candidate_auc_tolerance`：候選 live AP 最低提升與 AUC 容忍退步
 - `archive_dir` / `rejected_archive_dir`：通過與未通過月份檢查的封存目錄
 - `month_min_improvement`：單一月份增加了多少 validation AP 才納入訓練（預設 0.0005）
 - `min_improvement`：validation AP 至少要提升多少才會晉升（預設 0.001）
@@ -187,8 +192,9 @@ make retrain    # 收標記 + 重訓 + 安全晉升
 ```
 
 Toolforge 的 `monthly-retrain` 排程 job 每月執行 `toolforge/run-retrain.sh`。結果會寫入
-`reports/retrain.json` 與 `reports/retrain_history.jsonl`；只有通過門檻才會替換
-`artifacts/ensemble/`，並由 daemon 熱載入。
+`reports/retrain.json` 與 `reports/retrain_history.jsonl`。通過離線門檻的候選會先放到
+`artifacts/.ensemble_candidate/`，由 daemon 做 live shadow A/B；下一次 monthly run 通過評估才
+替換 `artifacts/ensemble/`，並由 daemon 熱載入。
 
 月份封存：`monthly_retrain.py` 依 `tagged_at` 分月，對每個月份訓練一個 probe 模型（單一 seed，
 只在 validation 上比較 AP，test 不參與月份選擇）。逐步接受能讓 validation AP 至少提升
@@ -202,6 +208,10 @@ Toolforge 的 `monthly-retrain` 排程 job 每月執行 `toolforge/run-retrain.s
 目前設定 `min_recall = 0.005`、`preserve_auto_threshold = true`；現行模型在
 `auto=0.95` 的 validation recall 約 0.0057。若把 `min_recall` 調回 0.10，候選模型會因
 recall 不足而無法自動晉升。
+
+候選 live A/B 使用 `mw-reverted` tag 作標籤，等修訂成熟後才納入比較；結果寫入
+`reports/candidate_live_ab.json`。這不是隨機把編輯分派給兩個模型的 action A/B，而是同一批
+live 候選的配對 shadow 比較；現行模型仍是唯一會動作的模型。
 
 `vandalbot/update_check.py` 的規則是：新模型 validation AP 必須比現行模型高至少
 `min_improvement`，test precision 必須 ≥ `target_precision`，且 test precision/AP/recall

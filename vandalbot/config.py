@@ -53,7 +53,7 @@ class ModelConfig:
 
 @dataclass(frozen=True)
 class AbTestConfig:
-    """Optional shadow model for live paired A/B scoring."""
+    """Live paired A/B scoring and candidate-upgrade observation."""
 
     enabled: bool = False
     label: str = "old"
@@ -65,6 +65,14 @@ class AbTestConfig:
     thresholds_path: str = "artifacts/thresholds.json"
     auto_threshold: float | None = None
     log_file: str = "reports/ab_shadow.jsonl"
+    candidate_dir: str = "artifacts/.ensemble_candidate"
+    candidate_min_observation_days: float = 7.0
+    candidate_max_observation_days: float = 60.0
+    candidate_min_label_age_days: float = 2.0
+    candidate_min_rows: int = 100
+    candidate_min_positives: int = 10
+    candidate_min_improvement: float = 0.001
+    candidate_auc_tolerance: float = 0.002
 
     def as_model_config(self) -> ModelConfig:
         return ModelConfig(
@@ -367,6 +375,28 @@ class Config:
             raise ConfigError("ab_test.auto_threshold must be between 0 and 1")
         if self.ab_test.enabled and not self.ab_test.log_file.strip():
             raise ConfigError("ab_test.log_file must not be empty when enabled")
+        if not self.ab_test.candidate_dir.strip():
+            raise ConfigError("ab_test.candidate_dir must not be empty")
+        if self.ab_test.candidate_min_observation_days < 0:
+            raise ConfigError("ab_test.candidate_min_observation_days must be >= 0")
+        if (
+            self.ab_test.candidate_max_observation_days
+            < self.ab_test.candidate_min_observation_days
+        ):
+            raise ConfigError(
+                "ab_test.candidate_max_observation_days must be >= "
+                "candidate_min_observation_days"
+            )
+        if self.ab_test.candidate_min_label_age_days < 0:
+            raise ConfigError("ab_test.candidate_min_label_age_days must be >= 0")
+        if self.ab_test.candidate_min_rows < 1:
+            raise ConfigError("ab_test.candidate_min_rows must be >= 1")
+        if self.ab_test.candidate_min_positives < 1:
+            raise ConfigError("ab_test.candidate_min_positives must be >= 1")
+        if self.ab_test.candidate_min_improvement < 0:
+            raise ConfigError("ab_test.candidate_min_improvement must be >= 0")
+        if self.ab_test.candidate_auc_tolerance < 0:
+            raise ConfigError("ab_test.candidate_auc_tolerance must be >= 0")
 
     @property
     def project_root(self) -> Path:
