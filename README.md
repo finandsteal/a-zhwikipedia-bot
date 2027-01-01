@@ -431,6 +431,10 @@ validation/test 維持 production split 的 `val_prod` / `test_prod`，因此候
 `preserve_auto_threshold` 控制），並以 `feedback.target_precision` 與 `feedback.min_recall`
 判斷候選是否 ready。
 
+> 目前設定 `feedback.min_recall = 0.005`、`preserve_auto_threshold = true`。現行模型在
+> `auto=0.95` 的 validation recall 約 0.0057；若把 `min_recall` 調回舊的 0.10，候選模型
+> 會因未達 recall 而不會自動晉升。
+
 `vandalbot/update_check.py` 會比較同一 test split 的新舊模型：只有當 validation AP 至少提升
 `min_improvement`（預設 0.001）、`ready=true`、test precision ≥ 0.995，且
 test precision/AP/recall 不退步超過 `promotion_tolerance`（預設 0.002）時，才自動替換

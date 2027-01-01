@@ -199,6 +199,10 @@ Toolforge 的 `monthly-retrain` 排程 job 每月執行 `toolforge/run-retrain.s
 洩漏進訓練。候選模型沿用目前部署的 `auto` threshold，並以 `target_precision` 與
 `min_recall` 判斷 ready。
 
+目前設定 `min_recall = 0.005`、`preserve_auto_threshold = true`；現行模型在
+`auto=0.95` 的 validation recall 約 0.0057。若把 `min_recall` 調回 0.10，候選模型會因
+recall 不足而無法自動晉升。
+
 `vandalbot/update_check.py` 的規則是：新模型 validation AP 必須比現行模型高至少
 `min_improvement`，test precision 必須 ≥ `target_precision`，且 test precision/AP/recall
 不得比現行模型低超過 `promotion_tolerance`。可用 `python -m tools.check_update
