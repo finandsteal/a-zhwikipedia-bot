@@ -104,6 +104,12 @@ eventstream_url = "https://stream.wikimedia.org/v2/stream/recentchange"
 reconnect_seconds = 5.0
 wakeup_min_interval_seconds = 2.0
 
+[talk_archive]
+enabled = true
+users = ["溿"]
+archive_pattern = "User talk:{user}/存檔/{year}/{month}月"
+interval_seconds = 21600
+
 [feedback]
 enabled = true
 talk_page = "User talk:BSROrMaybeBot"

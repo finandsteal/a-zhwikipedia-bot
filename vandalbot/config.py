@@ -181,6 +181,14 @@ class FeedConfig:
 
 
 @dataclass(frozen=True)
+class TalkArchiveConfig:
+    enabled: bool = False
+    users: list[str] = field(default_factory=list)
+    archive_pattern: str = "User talk:{user}/存檔/{year}/{month}月"
+    interval_seconds: int = 21_600
+
+
+@dataclass(frozen=True)
 class FeedbackConfig:
     enabled: bool = False
     talk_page: str = "User talk:BSROrMaybeBot"
@@ -223,6 +231,7 @@ class Config:
     cascade: CascadeConfig = field(default_factory=CascadeConfig)
     feedback: FeedbackConfig = field(default_factory=FeedbackConfig)
     feed: FeedConfig = field(default_factory=FeedConfig)
+    talk_archive: TalkArchiveConfig = field(default_factory=TalkArchiveConfig)
 
     def validate(self) -> None:
         if self.wiki.maxlag < 0:
@@ -285,6 +294,15 @@ class Config:
             raise ConfigError("feed.reconnect_seconds must be > 0")
         if self.feed.wakeup_min_interval_seconds < 0:
             raise ConfigError("feed.wakeup_min_interval_seconds must be >= 0")
+        if self.talk_archive.enabled and not self.talk_archive.users:
+            raise ConfigError("talk_archive.users must not be empty when enabled")
+        if self.talk_archive.interval_seconds < 1:
+            raise ConfigError("talk_archive.interval_seconds must be >= 1")
+        for placeholder in ("{user}", "{year}", "{month}"):
+            if placeholder not in self.talk_archive.archive_pattern:
+                raise ConfigError(
+                    f"talk_archive.archive_pattern must contain {placeholder}"
+                )
         if self.feedback.yes_label not in {"bad", "good"}:
             raise ConfigError("feedback.yes_label must be bad or good")
         if self.feedback.no_label not in {"bad", "good"}:
@@ -333,6 +351,7 @@ _SECTIONS: dict[str, type] = {
     "report": ReportConfig,
     "feedback": FeedbackConfig,
     "feed": FeedConfig,
+    "talk_archive": TalkArchiveConfig,
 }
 
 

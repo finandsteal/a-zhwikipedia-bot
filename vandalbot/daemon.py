@@ -73,6 +73,7 @@ class VandalBotDaemon:
         self.write_paused = False
         self._wakeup = threading.Event()
         self._last_feedback_check = 0.0
+        self._last_talk_archive_check = 0.0
         self.cascade = Cascade(
             enabled=config.cascade.enabled,
             skip_format=config.cascade.skip_format,
@@ -234,6 +235,25 @@ class VandalBotDaemon:
                     self._maybe_fix_false_positives()
                 except Exception as exc:  # pragma: no cover - defensive
                     LOG.warning("false-positive processing failed: %s", exc)
+            if (
+                self.config.talk_archive.enabled
+                and self.config.talk_archive.users
+                and not self.config.policy.dry_run
+                and not self.write_paused
+                and time.monotonic() - self._last_talk_archive_check
+                >= self.config.talk_archive.interval_seconds
+            ):
+                self._last_talk_archive_check = time.monotonic()
+                try:
+                    from .talk_archive import TalkArchiver
+
+                    archived = TalkArchiver(
+                        self.config, self.client, self.bot_name
+                    ).archive_users()
+                    if archived:
+                        LOG.info("archived %d talk-page sections", archived)
+                except Exception as exc:  # pragma: no cover - defensive
+                    LOG.warning("talk archive failed: %s", exc)
             now = datetime.now(timezone.utc)
             try:
                 stats = self.poll_once(_iso(now), _iso(now - timedelta(seconds=20)))

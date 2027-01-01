@@ -275,6 +275,7 @@ vandalbot/
   actions.py       回退、警告、告警、審計
   daemon.py        長駐 worker / --once 模式
   eventstream.py   EventStreams wakeup watcher（降低輪詢延遲）
+  talk_archive.py  依月份存檔指定使用者討論頁
   store.py         SQLite：去重、審計、速率限制狀態
   report.py        本機 dashboard
 annotator/         本機標註 UI（index.html / style.css / app.js）
@@ -355,6 +356,11 @@ bash toolforge/start.sh
 - `{{User:BSROrMaybeBot/template:no}}`：並非誤報 → 該修訂是破壞（label 1）；也接受 `{{/template:no}}`、`{{/no}}`
 
 若授權使用者標記 `/yes`，且機器人當初的回退仍是該頁最新修訂，daemon 會自動撤銷該次回退（記為 `false_positive_undo`）；`/no` 僅用於回饋重訓。此流程每 5 分鐘檢查一次，可由 `feedback.auto_undo` 關閉。
+
+## 個人討論頁自動存檔
+
+`[talk_archive]` 目前設定 `users = ["溿"]`：daemon 啟動時及每隔 6 小時，會將 `User talk:溿` 中
+最新簽名日期屬於過去月份的 `==` 段落移到 `User talk:溿/存檔/YYYY/M月`，保留頁首與當月討論。
 
 ### 如何標記
 
