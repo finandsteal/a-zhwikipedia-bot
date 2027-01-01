@@ -106,9 +106,12 @@ wakeup_min_interval_seconds = 2.0
 
 [talk_archive]
 enabled = true
-users = ["溿"]
+users = ["溿", "BSROrMaybeBot"]
 archive_pattern = "User talk:{user}/存檔/{year}/{month}月"
 interval_seconds = 21600
+
+[talk_archive.patterns]
+BSROrMaybeBot = "User talk:{user}/存檔/{year}年/{month}月"
 
 [feedback]
 enabled = true

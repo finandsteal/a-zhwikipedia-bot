@@ -34,7 +34,7 @@
 - 需要 CheckUser/監督的私人資料；
 - 死亡威脅、個資、性暴力等敏感內容（只告警，不回退）。
 
-**附帶維護**：自動存檔操作者 [[User talk:溿]] 的舊月份討論至其月份存檔頁（需要 bot 帳號的 `skipcaptcha`；已達 ConfirmEdit 的最少編輯次數門檻。另受私有濫用過濾器 27 限制，需 bot flag 或 filter 例外）。
+**附帶維護**：自動存檔操作者 [[User talk:溿]] 與本 bot 自己的討論頁的舊月份討論至各自月份存檔頁（需要 bot 帳號的 `skipcaptcha`；已達 ConfirmEdit 的最少編輯次數門檻。溿 的討論頁另受私有濫用過濾器 27 限制，需 bot flag 或 filter 例外；bot 自己的討論頁不受此限制）。
 
 ## 3. 技術摘要
 

@@ -398,12 +398,14 @@ bash toolforge/start.sh
 
 ## 個人討論頁自動存檔
 
-`[talk_archive]` 目前設定 `users = ["溿"]`：daemon 啟動時及每隔 6 小時，會將 `User talk:溿` 中
-最新簽名日期屬於過去月份的 `==` 段落移到 `User talk:溿/存檔/YYYY/M月`，保留頁首與當月討論。
+`[talk_archive]` 目前設定 `users = ["溿", "BSROrMaybeBot"]`：daemon 啟動時及每隔 6 小時，
+會將這兩個討論頁中最新簽名日期屬於過去月份的 `==` 段落移到各自的月份存檔頁，保留頁首與
+當月討論。`User talk:溿` 使用 `User talk:溿/存檔/YYYY/M月`；本 bot 自己的討論頁透過
+`[talk_archive.patterns]` 使用 `User talk:BSROrMaybeBot/存檔/YYYY年/M月`，與其現有存檔索引一致。
 
 > 存檔寫入需要 bot 帳號具 `skipcaptcha`。`confirmed` 群組本身含有這個權限，但中文維基的 ConfirmEdit 對少於 10 次編輯的使用者會暫時移除它（bot flag 可豁免）；`BSROrMaybeBot` 已達門檻並取得 `skipcaptcha`。
 >
-> 另外，中文維基的私有濫用過濾器 27（「編輯其他使用者的使用者頁面」）目前仍會擋下非 bot 帳號對 `User talk:溿` 的存檔編輯；`BSROrMaybeBot` 尚未取得 bot flag，需等 bot flag 或管理員在該 filter 加入例外後才能寫入。
+> 另外，中文維基的私有濫用過濾器 27（「編輯其他使用者的使用者頁面」）目前仍會擋下非 bot 帳號對 `User talk:溿` 的存檔編輯；`BSROrMaybeBot` 尚未取得 bot flag，需等 bot flag 或管理員在該 filter 加入例外後才能寫入。它自己的討論頁不受此 filter 影響。
 
 ### 如何標記
 

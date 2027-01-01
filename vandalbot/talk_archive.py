@@ -111,7 +111,10 @@ class TalkArchiver:
         archived_indices: set[int] = set()
         target_titles: list[str] = []
         for (year, month), indices in sorted(groups.items()):
-            target_title = settings.archive_pattern.format(
+            pattern = (getattr(settings, "patterns", {}) or {}).get(
+                user, settings.archive_pattern
+            )
+            target_title = pattern.format(
                 user=user, year=year, month=month
             )
             target_sections = [sections[index] for index in indices]

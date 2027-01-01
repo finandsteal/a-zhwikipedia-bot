@@ -219,6 +219,7 @@ class TalkArchiveConfig:
     enabled: bool = False
     users: list[str] = field(default_factory=list)
     archive_pattern: str = "User talk:{user}/存檔/{year}/{month}月"
+    patterns: dict[str, str] = field(default_factory=dict)
     interval_seconds: int = 21_600
 
 
@@ -341,6 +342,12 @@ class Config:
                 raise ConfigError(
                     f"talk_archive.archive_pattern must contain {placeholder}"
                 )
+        for user, pattern in self.talk_archive.patterns.items():
+            for placeholder in ("{user}", "{year}", "{month}"):
+                if placeholder not in pattern:
+                    raise ConfigError(
+                        f"talk_archive.patterns[{user}] must contain {placeholder}"
+                    )
         if self.feedback.yes_label not in {"bad", "good"}:
             raise ConfigError("feedback.yes_label must be bad or good")
         if self.feedback.no_label not in {"bad", "good"}:

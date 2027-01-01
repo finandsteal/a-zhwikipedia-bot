@@ -102,6 +102,8 @@ enabled = false
 users = []
 archive_pattern = "User talk:{user}/存檔/{year}/{month}月"
 interval_seconds = 21600
+# [talk_archive.patterns]
+# BSROrMaybeBot = "User talk:{user}/存檔/{year}年/{month}月"
 
 [feedback]
 enabled = false

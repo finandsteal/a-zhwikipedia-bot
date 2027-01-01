@@ -96,6 +96,35 @@ class TalkArchiveTests(unittest.TestCase):
         self.assertEqual(count, 0)
         self.assertEqual(client.edits, [])
 
+    def test_per_user_archive_pattern(self) -> None:
+        client = FakeClient(
+            {
+                "User talk:Test": {
+                    "content": "== Dec ==\nmessage 2026年12月31日 (四) 16:27 (UTC)\n",
+                    "lastrevid": 10,
+                    "protection": [],
+                }
+            }
+        )
+        config = SimpleNamespace(
+            policy=SimpleNamespace(dry_run=False),
+            talk_archive=SimpleNamespace(
+                enabled=True,
+                users=["Test"],
+                archive_pattern="User talk:{user}/存檔/{year}/{month}月",
+                patterns={
+                    "Test": "User talk:{user}/存檔/{year}年/{month}月"
+                },
+            ),
+        )
+        count = TalkArchiver(config, client, "TestBot").archive_user(
+            "Test", datetime(2027, 1, 1, tzinfo=timezone.utc)
+        )
+        self.assertEqual(count, 1)
+        self.assertIn("User talk:Test/存檔/2026年/12月", {
+            edit["title"] for edit in client.edits
+        })
+
 
 if __name__ == "__main__":
     unittest.main()
