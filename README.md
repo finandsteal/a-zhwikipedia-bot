@@ -362,6 +362,8 @@ bash toolforge/start.sh
 `[talk_archive]` 目前設定 `users = ["溿"]`：daemon 啟動時及每隔 6 小時，會將 `User talk:溿` 中
 最新簽名日期屬於過去月份的 `==` 段落移到 `User talk:溿/存檔/YYYY/M月`，保留頁首與當月討論。
 
+> 存檔寫入需要 bot 帳號具 `skipcaptcha`（例如 bot flag）；目前 `BSROrMaybeBot` 的 session 會被 MediaWiki 要求 hCaptcha，archiver 會自動重試，取得權限後生效。
+
 ### 如何標記
 
 在討論頁建立一個 `== ... ==` 報告段落，放入被回退的修訂 diff 連結，再由 extendedconfirmed

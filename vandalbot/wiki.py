@@ -348,7 +348,19 @@ class MediaWikiClient:
             params["minor"] = "1"
         if bot:
             params["bot"] = "1"
-        return self._request(params, method="POST")
+        data = self._request(params, method="POST")
+        edit = data.get("edit") or {}
+        if edit.get("result") != "Success":
+            captcha = edit.get("captcha") or {}
+            if captcha:
+                raise WikiError(
+                    "edit requires CAPTCHA; grant skipcaptcha/bot flag",
+                    code="captcha",
+                )
+            raise WikiError(
+                f"edit failed: {edit.get('result') or 'unknown'}", code="edit_failed"
+            )
+        return data
 
     def rollback(self, *, title: str, user: str, summary: str) -> dict:
         self._require_write()
@@ -418,4 +430,3 @@ def bots_template_excluded(wikitext: str | None, bot_name: str) -> bool:
             if bot_name.lower() not in allowed:
                 return True
     return False
-
