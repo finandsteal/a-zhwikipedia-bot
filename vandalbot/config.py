@@ -172,6 +172,15 @@ class ReportConfig:
 
 
 @dataclass(frozen=True)
+class FeedConfig:
+    # poll: wait for poll_seconds; eventstream: use EventStreams as a wakeup
+    mode: str = "poll"
+    eventstream_url: str = "https://stream.wikimedia.org/v2/stream/recentchange"
+    reconnect_seconds: float = 5.0
+    wakeup_min_interval_seconds: float = 2.0
+
+
+@dataclass(frozen=True)
 class FeedbackConfig:
     enabled: bool = False
     talk_page: str = "User talk:BSROrMaybeBot"
@@ -198,6 +207,8 @@ class FeedbackConfig:
     month_min_improvement: float = 0.0005
     min_improvement: float = 0.001
     promotion_tolerance: float = 0.002
+    auto_undo: bool = False
+    auto_undo_interval_seconds: int = 300
 
 
 @dataclass(frozen=True)
@@ -211,6 +222,7 @@ class Config:
     source_path: Path
     cascade: CascadeConfig = field(default_factory=CascadeConfig)
     feedback: FeedbackConfig = field(default_factory=FeedbackConfig)
+    feed: FeedConfig = field(default_factory=FeedConfig)
 
     def validate(self) -> None:
         if self.wiki.maxlag < 0:
@@ -265,6 +277,14 @@ class Config:
             raise ConfigError("policy.warning_ratio_threshold must be between 0 and 1")
         if self.policy.warning_ratio_window_seconds < 0:
             raise ConfigError("policy.warning_ratio_window_seconds must be >= 0")
+        if self.feed.mode not in {"poll", "eventstream"}:
+            raise ConfigError("feed.mode must be poll or eventstream")
+        if not self.feed.eventstream_url.startswith("https://"):
+            raise ConfigError("feed.eventstream_url must use https")
+        if self.feed.reconnect_seconds <= 0:
+            raise ConfigError("feed.reconnect_seconds must be > 0")
+        if self.feed.wakeup_min_interval_seconds < 0:
+            raise ConfigError("feed.wakeup_min_interval_seconds must be >= 0")
         if self.feedback.yes_label not in {"bad", "good"}:
             raise ConfigError("feedback.yes_label must be bad or good")
         if self.feedback.no_label not in {"bad", "good"}:
@@ -285,6 +305,8 @@ class Config:
             raise ConfigError("feedback.min_improvement must be >= 0")
         if self.feedback.promotion_tolerance < 0:
             raise ConfigError("feedback.promotion_tolerance must be >= 0")
+        if self.feedback.auto_undo_interval_seconds < 1:
+            raise ConfigError("feedback.auto_undo_interval_seconds must be >= 1")
 
     @property
     def project_root(self) -> Path:
@@ -310,6 +332,7 @@ _SECTIONS: dict[str, type] = {
     "lta": LtaConfig,
     "report": ReportConfig,
     "feedback": FeedbackConfig,
+    "feed": FeedConfig,
 }
 
 

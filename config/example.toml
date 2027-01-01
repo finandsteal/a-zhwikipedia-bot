@@ -91,6 +91,12 @@ audit_jsonl = "reports/audit.jsonl"
 db_path = "data/state.sqlite3"
 dashboard_md = "reports/dashboard.md"
 
+[feed]
+mode = "eventstream"
+eventstream_url = "https://stream.wikimedia.org/v2/stream/recentchange"
+reconnect_seconds = 5.0
+wakeup_min_interval_seconds = 2.0
+
 [feedback]
 enabled = false
 talk_page = "User talk:BSROrMaybeBot"
@@ -111,6 +117,8 @@ staging_dir = "artifacts/.ensemble_staging"
 target_precision = 0.995
 test_after = "2026-11-05T00:00:00Z"
 min_feedback_labels = 1
+auto_undo = true
+auto_undo_interval_seconds = 300
 month_min_improvement = 0.0005
 min_improvement = 0.001
 promotion_tolerance = 0.002

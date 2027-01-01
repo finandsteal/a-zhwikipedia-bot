@@ -26,8 +26,8 @@ ClueBot NG 是英文維基百科的反破壞機器人。它的價值不只在「
 | 冷卻/1RR | `per_user_cooldown` / `per_page_cooldown`（簡化版） |
 | 排除合規 | `{{bots}}` / `{{nobots}}` |
 | 緊急關閉 | 本地 `STOP` 檔＋on-wiki `run_page`（內容 False/0/no/off） |
-| 誤報處理 | `reports/review_queue.jsonl`＋人工回退；尚未做 on-wiki 誤報頁 |
-| 即時 RC | 目前是輪詢 `recentchanges`；ClueBot NG 用 IRC/EventStreams |
+| 誤報處理 | 授權使用者於討論頁標記 `/yes` 後，若 bot 回退仍是最新版本，自動撤銷該次回退；`/no` 只用於訓練 |
+| 即時 RC | EventStreams 作 wakeup；`recentchanges` 仍是標籤與修訂資料的權威來源，連線失敗時 fallback 輪詢 |
 
 > `edit_count_filter` 的 warning 數目前來自本機 `Store` 記錄的警告；若要完全對齊 ClueBot NG，還需要把社群/其他 bot 留在使用者討論頁的警告納入統計。
 
@@ -67,9 +67,8 @@ run_page = "User:BSROrMaybeBot/Run"
 
 ## 尚未複製的部分
 
-- ClueBot NG 的完整 IRC/EventStreams 即時管線（我們目前輪詢，延遲較高）。
+- 直接以 EventStreams event 評分（目前只作 wakeup，實際仍抓 recentchanges）。
 - 資料集審核介面（ClueBot NG 有獨立的 review tool）。
-- on-wiki 誤報頁自動處理。
 - ClueBot NG 的 C/C++ 核心與其訓練資料。
 
 ## 結論

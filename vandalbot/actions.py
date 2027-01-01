@@ -258,6 +258,7 @@ class Executor:
             action="rollback" if method == "rollback" else "revert",
             dry_run=False,
             detail=json.dumps(decision.reasons, ensure_ascii=False),
+            revert_revid=int(newrevid) if newrevid else None,
         )
         self._audit(scored, decision, f"reverted:{method}")
         self._maybe_warn(scored)

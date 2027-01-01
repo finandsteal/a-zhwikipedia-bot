@@ -274,6 +274,7 @@ vandalbot/
   safeguards.py    所有寫入前的獨立閘門
   actions.py       回退、警告、告警、審計
   daemon.py        長駐 worker / --once 模式
+  eventstream.py   EventStreams wakeup watcher（降低輪詢延遲）
   store.py         SQLite：去重、審計、速率限制狀態
   report.py        本機 dashboard
 annotator/         本機標註 UI（index.html / style.css / app.js）
@@ -352,6 +353,8 @@ bash toolforge/start.sh
 
 - `{{User:BSROrMaybeBot/template:yes}}`：誤報確定 → 該修訂是善意編輯（label 0）；也接受 `{{/template:yes}}`、`{{/yes}}`
 - `{{User:BSROrMaybeBot/template:no}}`：並非誤報 → 該修訂是破壞（label 1）；也接受 `{{/template:no}}`、`{{/no}}`
+
+若授權使用者標記 `/yes`，且機器人當初的回退仍是該頁最新修訂，daemon 會自動撤銷該次回退（記為 `false_positive_undo`）；`/no` 僅用於回饋重訓。此流程每 5 分鐘檢查一次，可由 `feedback.auto_undo` 關閉。
 
 ### 如何標記
 

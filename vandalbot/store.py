@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS actions (
     score REAL,
     action TEXT NOT NULL,
     dry_run INTEGER NOT NULL DEFAULT 0,
-    detail TEXT
+    detail TEXT,
+    revert_revid INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_actions_ts ON actions(ts);
 CREATE INDEX IF NOT EXISTS idx_actions_user ON actions(user, ts);
@@ -59,6 +60,13 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         with self._lock:
             self.conn.executescript(_SCHEMA)
+            columns = {
+                row[1] for row in self.conn.execute("PRAGMA table_info(actions)")
+            }
+            if "revert_revid" not in columns:
+                self.conn.execute(
+                    "ALTER TABLE actions ADD COLUMN revert_revid INTEGER"
+                )
             # Toolforge NFS is not a good place for WAL; allow DELETE there.
             journal = os.environ.get("ZWVB_SQLITE_JOURNAL", "WAL").strip().upper()
             if journal not in {"WAL", "DELETE", "TRUNCATE", "PERSIST"}:
@@ -105,17 +113,37 @@ class Store:
         action: str,
         dry_run: bool,
         detail: str = "",
+        revert_revid: int | None = None,
     ) -> None:
         now = time.time()
         iso = datetime.fromtimestamp(now, tz=timezone.utc).isoformat(timespec="seconds")
         with self._lock:
             self.conn.execute(
-                "INSERT INTO actions(ts, iso, revid, title, user, score, action, dry_run, detail) "
-                "VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO actions(ts, iso, revid, title, user, score, action, dry_run, detail, revert_revid) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (now, iso, int(revid), title, user, float(score), action,
-                 1 if dry_run else 0, detail),
+                 1 if dry_run else 0, detail, revert_revid),
             )
             self.conn.commit()
+
+    def find_action(self, revid: int, action: str) -> dict | None:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM actions WHERE revid=? AND action=? "
+                "ORDER BY id DESC LIMIT 1",
+                (int(revid), action),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def find_revert_action(self, revid: int) -> dict | None:
+        with self._lock:
+            row = self.conn.execute(
+                "SELECT * FROM actions WHERE revid=? AND dry_run=0 "
+                "AND action IN ('revert','rollback') "
+                "AND revert_revid IS NOT NULL ORDER BY id DESC LIMIT 1",
+                (int(revid),),
+            ).fetchone()
+        return dict(row) if row else None
 
     def count_actions(self, since_seconds: float) -> int:
         cutoff = time.time() - since_seconds

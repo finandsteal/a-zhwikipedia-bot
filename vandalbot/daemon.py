@@ -12,12 +12,15 @@ before a supervised trial.
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import signal
 import sys
+import threading
 import time
 
+import requests
 import numpy as np
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
@@ -39,7 +42,7 @@ from .report import write_dashboard
 from .safeguards import DecisionEngine
 from .store import Store
 from .types import Decision, Edit
-from .wiki import MediaWikiClient, run_page_disabled
+from .wiki import MediaWikiClient, bots_template_excluded, run_page_disabled
 
 LOG = logging.getLogger("vandalbot")
 
@@ -68,6 +71,8 @@ class VandalBotDaemon:
         self.bot_groups: tuple[str, ...] = ()
         self.stop_requested = False
         self.write_paused = False
+        self._wakeup = threading.Event()
+        self._last_feedback_check = 0.0
         self.cascade = Cascade(
             enabled=config.cascade.enabled,
             skip_format=config.cascade.skip_format,
@@ -197,6 +202,12 @@ class VandalBotDaemon:
 
     def run_forever(self, poll_seconds: float = 10.0, dashboard_every: int = 30) -> None:
         self._install_signals()
+        watcher = None
+        if self.config.feed.mode == "eventstream":
+            from .eventstream import RecentChangeWatcher
+
+            watcher = RecentChangeWatcher(self.config, self._wakeup)
+            watcher.start()
         LOG.info(
             "starting bot=%s dry_run=%s trial=%s auto=%.4f",
             self.bot_name,
@@ -212,6 +223,17 @@ class VandalBotDaemon:
                 break
             if tick % 10 == 0 and self._run_page_stopped():
                 break
+            if (
+                self.config.feedback.enabled
+                and self.config.feedback.auto_undo
+                and time.monotonic() - self._last_feedback_check
+                >= self.config.feedback.auto_undo_interval_seconds
+            ):
+                self._last_feedback_check = time.monotonic()
+                try:
+                    self._maybe_fix_false_positives()
+                except Exception as exc:  # pragma: no cover - defensive
+                    LOG.warning("false-positive processing failed: %s", exc)
             now = datetime.now(timezone.utc)
             try:
                 stats = self.poll_once(_iso(now), _iso(now - timedelta(seconds=20)))
@@ -241,9 +263,95 @@ class VandalBotDaemon:
                 self.store.record_error(f"unexpected: {exc}")
                 time.sleep(min(60.0, poll_seconds * self.consecutive_errors))
                 continue
-            time.sleep(poll_seconds)
+            self._wakeup.wait(poll_seconds)
+            self._wakeup.clear()
+        if watcher is not None:
+            watcher.stop()
         write_dashboard(self.config, self.store, self.thresholds)
         self.store.close()
+
+    def _maybe_fix_false_positives(self) -> int:
+        """Undo reverts that an authorized on-wiki /yes report marks as wrong."""
+        feedback = self.config.feedback
+        if (
+            not feedback.enabled
+            or not feedback.auto_undo
+            or self.config.policy.dry_run
+            or self.write_paused
+            or not self.client.allow_writes
+        ):
+            return 0
+        from tools.collect_feedback import collect_feedback
+
+        done = 0
+        for record in collect_feedback(self.config, client=self.client):
+            if str(record.get("template", "")).casefold() != "yes":
+                continue
+            revid = int(record.get("revid", 0) or 0)
+            if not revid or self.store.find_action(revid, "false_positive_undo"):
+                continue
+            action = self.store.find_revert_action(revid)
+            if not action:
+                continue
+            bot_revid = int(action.get("revert_revid", 0) or 0)
+            title = str(action.get("title", "") or "")
+            if not bot_revid or not title:
+                continue
+            try:
+                page = self.client.get_page(title)
+                if not page or int(page.get("lastrevid", 0) or 0) != bot_revid:
+                    continue
+                if int(page.get("ns", 0) or 0) not in self.config.policy.namespaces:
+                    continue
+                if any(
+                    protection.get("type") == "edit"
+                    and protection.get("level") in {"sysop", "interface"}
+                    for protection in page.get("protection", []) or []
+                ):
+                    continue
+                if bots_template_excluded(str(page.get("content") or ""), self.bot_name):
+                    continue
+                target = self.client.get_revisions([revid], content=True).get(revid)
+                if not target or target.get("content") is None:
+                    continue
+                result = self.client.edit(
+                    title=title,
+                    text=str(target["content"]),
+                    summary=(
+                        f"自動撤銷誤判：討論頁 /yes 標記"
+                        f"（原回退 {bot_revid}）"
+                    ),
+                    baserevid=bot_revid,
+                    bot=True,
+                )
+                newrevid = int((result.get("edit") or {}).get("newrevid") or 0)
+                self.store.record_action(
+                    revid=revid,
+                    title=title,
+                    user=str(action.get("user", "") or ""),
+                    score=float(action.get("score", 0.0) or 0.0),
+                    action="false_positive_undo",
+                    dry_run=False,
+                    detail=json.dumps(
+                        {
+                            "tagger": record.get("tagged_by", ""),
+                            "bot_revid": bot_revid,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    revert_revid=newrevid or None,
+                )
+                done += 1
+                LOG.info(
+                    "false_positive_undo %s rev=%s -> %s",
+                    title,
+                    bot_revid,
+                    newrevid,
+                )
+            except (BotError, requests.RequestException) as exc:
+                self.store.record_error(f"false_positive_undo {revid}: {exc}")
+                LOG.warning("false-positive undo failed for %s: %s", revid, exc)
+        return done
 
     def run_window(self, minutes: int, max_items: int = 1500) -> PollStats:
         if self._run_page_stopped():
