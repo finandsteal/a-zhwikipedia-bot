@@ -32,6 +32,7 @@ from tools.collect_feedback import (
 )
 from vandalbot.config import AuthConfig, load_config
 from vandalbot.live_ab import (
+    collect_auto_live_labels,
     compare_live_ab,
     evaluate_live_ab,
     label_records,
@@ -113,6 +114,21 @@ def _month_of(record: dict) -> str:
     ):
         return month
     return ""
+
+
+def _label_source(record: dict, label: str) -> str:
+    origin = str(record.get("source") or "talk_feedback")
+    if origin == "talk_feedback":
+        return f"human:feedback_{label}"
+    return f"{origin}:feedback_{label}"
+
+
+def _label_weight(record: dict, default: float) -> float:
+    try:
+        value = float(record.get("weight", default))
+    except (TypeError, ValueError):
+        return default
+    return value if value > 0 else default
 
 
 def group_labels_by_month(labels: list[dict]) -> dict[str, list[dict]]:
@@ -230,7 +246,8 @@ def resolve_feedback(
             continue
         parentid = int(info.get("parentid", 0) or 0)
         user = str(info.get("user", ""))
-        source = f"human:feedback_{label}"
+        source = _label_source(_record, label)
+        weight = _label_weight(_record, feedback.label_weight)
         edit = Edit(
             revid=target,
             parentid=parentid,
@@ -250,14 +267,14 @@ def resolve_feedback(
             is_bot=bool(info.get("is_bot", False)),
             source=source,
             label=value,
-            weight=feedback.label_weight,
+            weight=weight,
         )
         candidates.append(
             Candidate(
                 edit=_normalise_edit(edit),
                 label=value,
                 source=source,
-                weight=feedback.label_weight,
+                weight=weight,
             )
         )
 
@@ -280,11 +297,12 @@ def resolve_feedback(
         value = _label_value(label)
         if value is None:
             continue
-        source = f"human:feedback_{label}"
+        source = _label_source(record, label)
+        weight = _label_weight(record, feedback.label_weight)
         if target in index:
             row = dict(base_rows[index[target]])
             row["label"] = value
-            row["weight"] = feedback.label_weight
+            row["weight"] = weight
             row["source"] = source
         else:
             fetched = fetched_rows.get(target)
@@ -293,7 +311,7 @@ def resolve_feedback(
                 continue
             row = dict(fetched)
             row["label"] = value
-            row["weight"] = feedback.label_weight
+            row["weight"] = weight
             row["source"] = source
         rows_by_target[target] = row
         month_by_target[target] = _month_of(record)
@@ -765,11 +783,26 @@ def main(argv: list[str] | None = None) -> int:
         collected = collect_feedback(config, client=client)
         labels = _merge_label_records(existing_labels, collected)
         write_feedback_labels(labels_path, labels)
-    print(f"feedback labels: {len(labels)}", flush=True)
+    human_labels = labels
+    auto_labels: list[dict] = []
+    if feedback.auto_live_enabled and not args.labels_file:
+        try:
+            auto_labels = collect_auto_live_labels(config, client)
+        except Exception as exc:
+            print(f"auto live labels failed: {exc}", flush=True)
+        if auto_labels:
+            labels = _merge_label_records(labels, auto_labels)
+    print(
+        f"feedback labels: total={len(labels)} "
+        f"human={len(human_labels)} auto={len(auto_labels)}",
+        flush=True,
+    )
     if len(labels) < feedback.min_feedback_labels:
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "labels": len(labels),
+            "human_labels": len(human_labels),
+            "auto_labels": len(auto_labels),
             "promoted": False,
             "reason": "not_enough_feedback_labels",
             "months": {},
@@ -826,6 +859,8 @@ def main(argv: list[str] | None = None) -> int:
         payload = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "labels": len(labels),
+            "human_labels": len(human_labels),
+            "auto_labels": len(auto_labels),
             "dataset": dataset_stats,
             "baseline_probe_val_ap": baseline_probe,
             "months": evaluation,
@@ -922,6 +957,8 @@ def main(argv: list[str] | None = None) -> int:
     payload = {
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "labels": len(labels),
+        "human_labels": len(human_labels),
+        "auto_labels": len(auto_labels),
         "dataset": dataset_stats,
         "baseline_probe_val_ap": baseline_probe,
         "months": evaluation,

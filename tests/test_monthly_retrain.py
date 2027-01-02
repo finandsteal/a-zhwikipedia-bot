@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from tools.monthly_retrain import (
     _current_auto_threshold,
+    _label_source,
+    _label_weight,
     _train_members,
     group_labels_by_month,
     resolve_feedback,
@@ -68,7 +70,13 @@ class MonthSelectionTests(unittest.TestCase):
                 resolve=lambda value: root / Path(value),
             )
             labels = [
-                {"revid": 1, "label": "bad", "tagged_at": "2026-10-01T00:00:00Z"},
+                {
+                    "revid": 1,
+                    "label": "bad",
+                    "tagged_at": "2026-10-01T00:00:00Z",
+                    "source": "auto_live",
+                    "weight": 0.4,
+                },
                 {"revid": 2, "label": "good", "tagged_at": "2026-10-01T00:00:00Z"},
                 {"revid": 3, "label": "good", "tagged_at": "2026-10-01T00:00:00Z"},
             ]
@@ -78,8 +86,24 @@ class MonthSelectionTests(unittest.TestCase):
         self.assertEqual(len(base_rows), 1)
         self.assertEqual(set(rows_by_target), {1})
         self.assertEqual(rows_by_target[1]["label"], 1)
+        self.assertEqual(rows_by_target[1]["source"], "auto_live:feedback_bad")
+        self.assertEqual(rows_by_target[1]["weight"], 0.4)
         self.assertEqual(stats["holdout_targets"], 2)
         self.assertEqual(month_by_target[1], "2026-10")
+
+    def test_label_source_and_weight(self) -> None:
+        self.assertEqual(
+            _label_source({"source": "talk_feedback"}, "good"),
+            "human:feedback_good",
+        )
+        self.assertEqual(
+            _label_source({"source": "auto_live"}, "bad"),
+            "auto_live:feedback_bad",
+        )
+        self.assertEqual(_label_weight({"weight": 0.25}, 1.0), 0.25)
+        self.assertEqual(_label_weight({}, 1.0), 1.0)
+        self.assertEqual(_label_weight({"weight": "bad"}, 1.0), 1.0)
+        self.assertEqual(_label_weight({"weight": 0}, 1.0), 1.0)
 
     def test_train_members_uses_explicit_splits(self) -> None:
         with patch("tools.monthly_retrain.subprocess.run") as run:

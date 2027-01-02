@@ -397,6 +397,19 @@ bash toolforge/start.sh
 
 若授權使用者標記 `/yes`，且機器人當初的回退仍是該頁最新修訂，daemon 會自動撤銷該次回退（記為 `false_positive_undo`）；`/no` 僅用於回饋重訓。此流程每 5 分鐘檢查一次，可由 `feedback.auto_undo` 關閉。
 
+### 沒人回報時仍可繼續自學
+
+若討論頁的人工回饋長期不足，`monthly-retrain` 會改從 live shadow A/B 的候選流補充訓練標籤：
+
+- 讀取 `reports/ab_shadow.jsonl` 最近 `auto_live_days`（預設 45）天的紀錄。
+- 排除 `primary_action` 為 `revert`／`rollback` 的編輯，避免用 bot 自己的回退來訓練自己。
+- 只納入修訂成熟 `auto_live_min_age_days`（預設 2）天、且主命名空間的修訂；標籤沿用 live A/B 的 `mw-reverted` tag。
+- 正樣本上限 `auto_live_max_positives`（預設 500）、負樣本上限 `auto_live_max_negatives`（預設 2000），負樣本最多為正樣本的 `auto_live_negative_ratio`（預設 4）倍。
+- 自動標籤以 `source = auto_live`、`weight = auto_live_weight`（預設 1.0）加入訓練，可調低權重以減少雜訊。人工回饋的 `tagged_at` 較晚，同一修訂會保留人工標籤。
+- 前提是至少要有一個成熟的正樣本（`mw-reverted`）；否則該輪不產生自動標籤。
+
+這些標籤仍要通過原本的月份 gating、離線 validation/test 檢查與 live A/B，候選模型才會替換部署模型。`mw-reverted` 只是社群回退的代理標籤，會混入正確回退與 bot 未偵測到的問題，品質低於人工 `/yes`、`/no`；若人工回饋恢復，會自動以人工標籤優先。
+
 ## 個人討論頁自動存檔
 
 `[talk_archive]` 目前設定 `users = ["溿", "BSROrMaybeBot"]`：daemon 啟動時及每隔 6 小時，

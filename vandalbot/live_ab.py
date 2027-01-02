@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import random
 import statistics
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -30,7 +31,7 @@ def _epoch(value: Any) -> float | None:
 def load_shadow_records(
     path: str | Path,
     *,
-    label: str,
+    label: str | None = None,
     since: str | None = None,
 ) -> list[dict]:
     source = Path(path)
@@ -46,7 +47,7 @@ def load_shadow_records(
             record = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if record.get("ab_label") != label:
+        if label is not None and record.get("ab_label") != label:
             continue
         if since_epoch is not None:
             stamp = _epoch(record.get("ts"))
@@ -62,6 +63,67 @@ def load_shadow_records(
         ):
             by_revid[revid] = record
     return [by_revid[revid] for revid in sorted(by_revid)]
+
+
+def collect_auto_live_labels(config, client, *, now: datetime | None = None) -> list[dict]:
+    """Build lower-weight training labels from mature live A/B candidates."""
+    feedback = config.feedback
+    if not feedback.auto_live_enabled:
+        return []
+    current = now or datetime.now(timezone.utc)
+    since = (current - timedelta(days=feedback.auto_live_days)).isoformat(
+        timespec="seconds"
+    )
+    records = load_shadow_records(
+        config.resolve(config.ab_test.log_file),
+        label=None,
+        since=since,
+    )
+    # Do not learn from edits the bot itself reverted; those labels are
+    # self-confirming.  Community reversals still produce mw-reverted tags.
+    records = [
+        record
+        for record in records
+        if record.get("primary_action") not in {"revert", "rollback"}
+    ]
+    if not records:
+        return []
+    revids = [int(record["revid"]) for record in records]
+    revisions = client.get_revisions(revids, content=False)
+    labeled = label_records(
+        records,
+        revisions,
+        min_age_days=feedback.auto_live_min_age_days,
+        now=current.timestamp(),
+    )
+    positives = [record for record in labeled if record["label"] == 1]
+    negatives = [record for record in labeled if record["label"] == 0]
+    if not positives or feedback.auto_live_max_positives == 0:
+        return []
+    rng = random.Random(20270101)
+    if len(positives) > feedback.auto_live_max_positives:
+        positives = rng.sample(positives, feedback.auto_live_max_positives)
+    negative_limit = min(
+        feedback.auto_live_max_negatives,
+        int(len(positives) * feedback.auto_live_negative_ratio),
+    )
+    if len(negatives) > negative_limit:
+        negatives = rng.sample(negatives, negative_limit)
+    labels: list[dict] = []
+    for record in positives + negatives:
+        tagged_at = record.get("edit_timestamp") or record.get("ts")
+        if not tagged_at:
+            continue
+        labels.append(
+            {
+                "revid": int(record["revid"]),
+                "label": "bad" if record["label"] == 1 else "good",
+                "tagged_at": str(tagged_at),
+                "source": "auto_live",
+                "weight": float(feedback.auto_live_weight),
+            }
+        )
+    return labels
 
 
 def label_records(

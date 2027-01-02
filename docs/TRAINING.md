@@ -170,6 +170,10 @@ ensemble_dir = "artifacts/ensemble"
 - `yes_label` / `no_label`：預設 `good` / `bad`（即 `yes` → label 0，`no` → label 1）
 - `allowed_groups`：只有這些群組的使用者加上的標記才算數（預設 `extendedconfirmed`、`sysop`）
 - `label_weight`：回饋標籤在訓練中的權重
+- `auto_live_enabled`：人工回饋不足時，是否從 live A/B 紀錄補充標籤（預設 true）
+- `auto_live_days` / `auto_live_min_age_days`：納入最近幾天、成熟幾天的 live 紀錄（預設 45 / 2）
+- `auto_live_max_positives` / `auto_live_max_negatives` / `auto_live_negative_ratio`：自動標籤的正負樣本上限與比例（預設 500 / 2000 / 4）
+- `auto_live_weight`：自動標籤的訓練權重，可調低以減少 `mw-reverted` 雜訊
 - `target_precision`：新 ensemble 必須達到的 precision（預設 0.995）
 - `retrain_train_dataset` / `retrain_val_dataset` / `retrain_test_dataset`：production split 的 train/validation/test（預設 `data/splits_ctx_big/train.jsonl`、`val_prod.jsonl`、`test_prod.jsonl`）
 - `min_recall`：重訓候選在 validation 上至少需要的 recall（預設 0.005；對應目前 operator-ready 的 operating point）
@@ -212,6 +216,22 @@ recall 不足而無法自動晉升。
 候選 live A/B 使用 `mw-reverted` tag 作標籤，等修訂成熟後才納入比較；結果寫入
 `reports/candidate_live_ab.json`。這不是隨機把編輯分派給兩個模型的 action A/B，而是同一批
 live 候選的配對 shadow 比較；現行模型仍是唯一會動作的模型。
+
+## 人工回饋不足時的自動標籤
+
+即使討論頁長期沒有新的 `/yes`、`/no`，`monthly_retrain.py` 仍可用 live shadow A/B 的候選流
+補充訓練資料。它讀取 `reports/ab_shadow.jsonl` 最近 `auto_live_days` 天的紀錄，排除
+`primary_action` 為 `revert`／`rollback` 的編輯（避免 bot 用自己的回退訓練自己），再只保留
+成熟 `auto_live_min_age_days` 天、主命名空間的修訂，並以修訂上的 `mw-reverted` tag 作為標籤
+（有 tag = `bad`，沒有 = `good`）。取樣上限由 `auto_live_max_positives`、
+`auto_live_max_negatives` 與 `auto_live_negative_ratio` 控制；每筆自動標籤的
+`source` 為 `auto_live`、權重為 `auto_live_weight`。
+
+自動標籤會和人工標籤合併，同一修訂以 `tagged_at` 較晚者為準；人工回報通常在編輯之後，因此
+會保留人工標籤。自動標籤若少於 `min_feedback_labels` 或沒有任何成熟正樣本，該輪就不會重訓。
+通過與否仍由月份 validation gating、離線 `update_check` 與 live A/B 決定，並不會繞過任何
+既有安全檢查。`mw-reverted` 只是代理標籤，可能包含正確回退或社群對其他問題的處理，品質低於
+人工標籤；因此預設可調低 `auto_live_weight`。
 
 `vandalbot/update_check.py` 的規則是：新模型 validation AP 必須比現行模型高至少
 `min_improvement`，test precision 必須 ≥ `target_precision`，且 test precision/AP/recall

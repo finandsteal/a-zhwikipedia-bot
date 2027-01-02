@@ -14,11 +14,109 @@ from tools.monthly_retrain import (
 )
 from vandalbot.config import AbTestConfig
 from vandalbot.live_ab import (
+    collect_auto_live_labels,
     compare_live_ab,
     evaluate_live_ab,
     label_records,
     load_shadow_records,
 )
+from vandalbot.config import FeedbackConfig
+
+
+class AutoLiveLabelTests(unittest.TestCase):
+    def _config(self, tmp: str, **overrides):
+        feedback_defaults = dict(
+            auto_live_enabled=True,
+            auto_live_days=45,
+            auto_live_min_age_days=2.0,
+            auto_live_max_positives=500,
+            auto_live_max_negatives=2000,
+            auto_live_negative_ratio=4.0,
+            auto_live_weight=0.4,
+        )
+        feedback_defaults.update(overrides)
+        return SimpleNamespace(
+            feedback=FeedbackConfig(**feedback_defaults),
+            ab_test=SimpleNamespace(log_file="reports/ab.jsonl"),
+            resolve=lambda value: Path(tmp) / Path(value),
+        )
+
+    def test_collects_labels_excludes_self_reverts_and_weights(self) -> None:
+        class FakeClient:
+            def get_revisions(self, ids, content=False):
+                return {
+                    int(revid): {
+                        "revid": int(revid),
+                        "ns": 0,
+                        "tags": ["mw-reverted"] if revid in {1, 2} else [],
+                    }
+                    for revid in ids
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "reports" / "ab.jsonl"
+            log.parent.mkdir(parents=True)
+            now = datetime(2027, 1, 20, tzinfo=timezone.utc)
+            rows = [
+                {
+                    "revid": revid,
+                    "ab_label": "candidate",
+                    "ts": "2027-01-10T00:00:00Z",
+                    "edit_timestamp": "2027-01-10T00:00:00Z",
+                    "primary_action": action,
+                }
+                for revid, action in (
+                    (1, "none"),
+                    (2, "none"),
+                    (3, "revert"),
+                    (4, "none"),
+                )
+            ]
+            log.write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8",
+            )
+            labels = collect_auto_live_labels(
+                self._config(tmp, auto_live_negative_ratio=1.0),
+                FakeClient(),
+                now=now,
+            )
+        self.assertEqual({row["revid"] for row in labels}, {1, 2, 4})
+        by_revid = {row["revid"]: row for row in labels}
+        self.assertEqual(by_revid[1]["label"], "bad")
+        self.assertEqual(by_revid[2]["label"], "bad")
+        self.assertEqual(by_revid[4]["label"], "good")
+        self.assertTrue(all(row["source"] == "auto_live" for row in labels))
+        self.assertTrue(all(row["weight"] == 0.4 for row in labels))
+
+    def test_returns_empty_without_positives(self) -> None:
+        class FakeClient:
+            def get_revisions(self, ids, content=False):
+                return {
+                    int(revid): {"revid": int(revid), "ns": 0, "tags": []}
+                    for revid in ids
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "reports" / "ab.jsonl"
+            log.parent.mkdir(parents=True)
+            log.write_text(
+                json.dumps(
+                    {
+                        "revid": 1,
+                        "ts": "2027-01-10T00:00:00Z",
+                        "edit_timestamp": "2027-01-10T00:00:00Z",
+                    }
+                )
+                + "\n",
+                encoding="utf-8",
+            )
+            labels = collect_auto_live_labels(
+                self._config(tmp),
+                FakeClient(),
+                now=datetime(2027, 1, 20, tzinfo=timezone.utc),
+            )
+        self.assertEqual(labels, [])
 
 
 class LiveABTests(unittest.TestCase):

@@ -255,6 +255,13 @@ class FeedbackConfig:
     promotion_tolerance: float = 0.002
     auto_undo: bool = False
     auto_undo_interval_seconds: int = 300
+    auto_live_enabled: bool = True
+    auto_live_days: int = 45
+    auto_live_min_age_days: float = 2.0
+    auto_live_max_positives: int = 500
+    auto_live_max_negatives: int = 2000
+    auto_live_negative_ratio: float = 4.0
+    auto_live_weight: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -372,6 +379,18 @@ class Config:
             raise ConfigError("feedback.promotion_tolerance must be >= 0")
         if self.feedback.auto_undo_interval_seconds < 1:
             raise ConfigError("feedback.auto_undo_interval_seconds must be >= 1")
+        if self.feedback.auto_live_days < 1:
+            raise ConfigError("feedback.auto_live_days must be >= 1")
+        if self.feedback.auto_live_min_age_days < 0:
+            raise ConfigError("feedback.auto_live_min_age_days must be >= 0")
+        if self.feedback.auto_live_max_positives < 0:
+            raise ConfigError("feedback.auto_live_max_positives must be >= 0")
+        if self.feedback.auto_live_max_negatives < 0:
+            raise ConfigError("feedback.auto_live_max_negatives must be >= 0")
+        if self.feedback.auto_live_negative_ratio < 0:
+            raise ConfigError("feedback.auto_live_negative_ratio must be >= 0")
+        if self.feedback.auto_live_weight <= 0:
+            raise ConfigError("feedback.auto_live_weight must be > 0")
         if self.ab_test.kind not in {"dan", "ensemble"}:
             raise ConfigError("ab_test.kind must be dan or ensemble")
         if not self.ab_test.label.strip():
